@@ -1143,3 +1143,207 @@
     background: #0F0D0C;
     transform: translateY(-2px);
 }
+
+
+/* ==========================================================================
+   Site Launch Reel (amdnaji.github.io/mnshor-site)
+   ========================================================================== */
+.site-url-pill {
+    margin-top: 1.05rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    background: #FFFFFF;
+    border: 1.5px solid #D4A359;
+    color: #3F2313;
+    padding: 0.52rem 1.15rem;
+    border-radius: 999px;
+    font-size: 0.92rem;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 10px 24px rgba(58, 32, 17, 0.14);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+    animation: promoCardPop 0.55s 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.site-url-pill:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 14px 28px rgba(58, 32, 17, 0.2);
+}
+
+.site-url-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #10B981;
+    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.22);
+}
+
+/* Scene 3: Cloud PDF Services vs Mnshor Comparison */
+.vs-grid {
+    width: min(820px, 96%);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.95rem;
+    margin-top: 0.85rem;
+    text-align: start;
+}
+
+.vs-col {
+    background: rgba(255, 255, 255, 0.95);
+    border-radius: 14px;
+    padding: 0.85rem 1rem;
+    box-shadow: 0 10px 22px rgba(58, 32, 17, 0.09);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    animation: promoCardPop 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vs-col-cloud {
+    border: 1.5px solid #FECACA;
+    border-top: 4px solid #EF4444;
+    animation-delay: 0.08s;
+}
+
+.vs-col-mnshor {
+    border: 1.5px solid #A7F3D0;
+    border-top: 4px solid #059669;
+    background: linear-gradient(160deg, #FFFFFF 0%, #F0FDF4 100%);
+    animation-delay: 0.20s;
+}
+
+.vs-col-header {
+    font-size: 0.9rem;
+    font-weight: 800;
+    padding-bottom: 0.35rem;
+    border-bottom: 1px solid rgba(94, 56, 34, 0.1);
+}
+
+.vs-col-cloud .vs-col-header { color: #B91C1C; }
+.vs-col-mnshor .vs-col-header { color: #047857; }
+
+.vs-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.8rem;
+    color: #2A170C;
+    line-height: 1.35;
+}
+
+.vs-icon-bad {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #FEF2F2;
+    color: #DC2626;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.72rem;
+    font-weight: 800;
+}
+
+.vs-icon-good {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #ECFDF5;
+    color: #059669;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    font-weight: 800;
+}
+
+/* Scenes 4 & 5: All-Features Bento Grid */
+.bento-tools-grid {
+    width: min(820px, 96%);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.65rem;
+    margin-top: 0.9rem;
+    text-align: start;
+}
+
+.bento-tools-grid.cols-3 {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.bento-tool-tile {
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid #DFCEB2;
+    border-top: 3.5px solid var(--tile-accent, #2E78D2);
+    border-radius: 11px;
+    padding: 0.62rem 0.75rem;
+    box-shadow: 0 7px 16px rgba(58, 32, 17, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    animation: promoCardPop 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bento-tool-tile:nth-child(1) { --tile-accent: #2E78D2; animation-delay: 0.05s; }
+.bento-tool-tile:nth-child(2) { --tile-accent: #3CA374; animation-delay: 0.10s; }
+.bento-tool-tile:nth-child(3) { --tile-accent: #F2A93B; animation-delay: 0.15s; }
+.bento-tool-tile:nth-child(4) { --tile-accent: #E04F3E; animation-delay: 0.20s; }
+.bento-tool-tile:nth-child(5) { --tile-accent: #8B5A3C; animation-delay: 0.25s; }
+.bento-tool-tile:nth-child(6) { --tile-accent: #059669; animation-delay: 0.30s; }
+.bento-tool-tile:nth-child(7) { --tile-accent: #6366F1; animation-delay: 0.35s; }
+.bento-tool-tile:nth-child(8) { --tile-accent: #D4A359; animation-delay: 0.40s; }
+
+.bento-tile-title {
+    font-size: 0.82rem;
+    font-weight: 800;
+    color: #2A170C;
+}
+
+.bento-tile-sub {
+    font-size: 0.72rem;
+    color: #5C4636;
+    line-height: 1.3;
+}
+
+/* Scene 6: Sovereign Suite Metric Cards */
+.stat-cards-row {
+    width: min(780px, 95%);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.75rem;
+    margin-top: 1.05rem;
+}
+
+.stat-card {
+    background: rgba(255, 255, 255, 0.96);
+    border: 1.5px solid #DFCEB2;
+    border-radius: 14px;
+    padding: 0.95rem 0.65rem;
+    box-shadow: 0 10px 22px rgba(58, 32, 17, 0.1);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    animation: promoCardPop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stat-card:nth-child(1) { animation-delay: 0.08s; }
+.stat-card:nth-child(2) { animation-delay: 0.16s; }
+.stat-card:nth-child(3) { animation-delay: 0.24s; }
+.stat-card:nth-child(4) { animation-delay: 0.32s; }
+
+.stat-value {
+    font-size: clamp(1.35rem, 2.4vw, 1.95rem);
+    font-weight: 800;
+    color: #5E3822;
+    line-height: 1.1;
+}
+
+.stat-label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #5C4636;
+}
