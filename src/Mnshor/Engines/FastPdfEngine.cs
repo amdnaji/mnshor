@@ -1268,4 +1268,222 @@ public class FastPdfEngine : IPdfEngine
 
         return result;
     }
+
+    // =========================================================================
+    // Add Page Numbers to PDF (Single / Facing Pages, HarfBuzz Arabic + Vector)
+    // =========================================================================
+
+    public async Task<ExecutionResult> AddPageNumbersAsync(
+        DocumentItem document,
+        PdfPageNumberOptions options,
+        bool preferArabicPreset = false,
+        IProgress<(int Current, int Total)>? progress = null)
+    {
+        if (document == null || document.Data == null || document.Data.Length == 0)
+        {
+            return ExecutionResult.Fail("Invalid or empty PDF document.");
+        }
+
+        options ??= new PdfPageNumberOptions();
+        var sw = Stopwatch.StartNew();
+
+        return await Task.Run(() =>
+        {
+            try
+            {
+                using var inputMs = new MemoryStream(document.Data, writable: false);
+                using var doc = PdfReader.Open(inputMs, PdfDocumentOpenMode.Modify);
+                doc.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
+
+                int totalPages = doc.PageCount;
+                if (totalPages == 0)
+                {
+                    return ExecutionResult.Fail("Document contains no pages.");
+                }
+
+                int fromPage = Math.Clamp(options.FromPage, 1, totalPages);
+                int toPage = options.ToPage.HasValue
+                    ? Math.Clamp(options.ToPage.Value, 1, totalPages)
+                    : totalPages;
+
+                if (fromPage > toPage)
+                {
+                    return ExecutionResult.Fail($"Invalid page range: From ({fromPage}) cannot be greater than To ({toPage}).");
+                }
+
+                var targetPages = new List<int>();
+                for (int p = fromPage; p <= toPage; p++)
+                {
+                    if (options.FirstPageIsCover && p == 1)
+                        continue;
+                    targetPages.Add(p);
+                }
+
+                if (targetPages.Count == 0)
+                {
+                    return ExecutionResult.Fail("No pages selected to number (check cover page and range settings).");
+                }
+
+                double marginXPt = options.GetHorizontalMarginPoints();
+                double marginYPt = options.GetVerticalMarginPoints();
+                float fontSize = Math.Clamp(options.FontSize, 6f, 72f);
+                byte alpha = (byte)Math.Clamp((int)Math.Round((options.OpacityPercent / 100.0) * 255.0), 15, 255);
+                var skColor = SKColor.TryParse(options.TextColorHex, out var parsedClr)
+                    ? parsedClr.WithAlpha(alpha)
+                    : new SKColor(30, 41, 59, alpha);
+
+                using var typeface = ResolveWatermarkTypeface(options.FontFamily, options.IsBold, options.IsItalic);
+                using var shaper = new SKShaper(typeface);
+
+                int numberedCount = 0;
+                for (int i = 0; i < targetPages.Count; i++)
+                {
+                    int pageNum = targetPages[i];
+                    int displayNum = options.FirstNumber + i;
+                    string label = options.FormatLabel(displayNum, totalPages, preferArabicPreset);
+                    var pos = options.Position;
+
+                    var page = doc.Pages[pageNum - 1];
+                    double pageW = page.Width.Point;
+                    double pageH = page.Height.Point;
+
+                    // Respect CropBox when present so cropped PDFs (e.g. academic/print books)
+                    // position page numbers relative to the visible page edges rather than hidden bleed.
+                    double visLeft = 0.0;
+                    double visTop = 0.0;
+                    double visRight = pageW;
+                    double visBottom = pageH;
+
+                    var media = page.MediaBox;
+                    var crop = page.CropBox;
+                    if (!crop.IsZero && crop.Width > 0 && crop.Height > 0 && !media.IsZero && media.Width > 0 && media.Height > 0)
+                    {
+                        double cLeft = Math.Clamp(crop.X1 - media.X1, 0.0, pageW);
+                        double cRight = Math.Clamp(crop.X2 - media.X1, 0.0, pageW);
+                        double cTop = Math.Clamp(media.Y2 - crop.Y2, 0.0, pageH);
+                        double cBottom = Math.Clamp(media.Y2 - crop.Y1, 0.0, pageH);
+                        if (cRight - cLeft > 20.0 && cBottom - cTop > 20.0)
+                        {
+                            visLeft = cLeft;
+                            visRight = cRight;
+                            visTop = cTop;
+                            visBottom = cBottom;
+                        }
+                    }
+
+                    double visW = visRight - visLeft;
+
+                    // Render crisp 4x supersampled transparent PNG stamp via SkiaSharp + HarfBuzz
+                    // (guarantees exact Arabic RTL ligatures, Arabic-Indic numerals, opacity, bold/italic/underline, and zero font embedding issues)
+                    var (pngBytes, stampWPt, stampHPt) = RenderPageNumberStampPng(
+                        label, typeface, shaper, fontSize, skColor, options.IsUnderline);
+
+                    if (pngBytes != null && pngBytes.Length > 0 && stampWPt > 0 && stampHPt > 0)
+                    {
+                        double drawX = pos switch
+                        {
+                            PageNumberPosition.TopLeft or PageNumberPosition.BottomLeft => visLeft + marginXPt,
+                            PageNumberPosition.TopRight or PageNumberPosition.BottomRight => Math.Max(visLeft + 4.0, visRight - marginXPt - stampWPt),
+                            _ => visLeft + (visW - stampWPt) / 2.0
+                        };
+
+                        double drawY = pos switch
+                        {
+                            PageNumberPosition.TopLeft or PageNumberPosition.TopCenter or PageNumberPosition.TopRight => visTop + marginYPt,
+                            _ => Math.Max(visTop + 4.0, visBottom - marginYPt - stampHPt)
+                        };
+
+                        using var imgStream = new MemoryStream(pngBytes, writable: false);
+                        using var xImg = XImage.FromStream(imgStream);
+                        using var gfx = XGraphics.FromPdfPage(page, XGraphicsPdfPageOptions.Append);
+                        gfx.DrawImage(xImg, drawX, drawY, stampWPt, stampHPt);
+                        numberedCount++;
+                    }
+
+                    progress?.Report((i + 1, targetPages.Count));
+                }
+
+                using var outMs = new MemoryStream();
+                doc.Save(outMs, false);
+                sw.Stop();
+
+                string baseName = Path.GetFileNameWithoutExtension(
+                    string.IsNullOrWhiteSpace(document.FileName) ? "Document.pdf" : document.FileName);
+                string fileName = $"{baseName}_numbered_{DateTime.Now:yyyyMMdd_HHmmss}.pdf";
+                string summary = $"Added page numbers to {numberedCount} page(s) in {sw.ElapsedMilliseconds} ms";
+
+                return ExecutionResult.Ok(outMs.ToArray(), fileName, summary, sw.ElapsedMilliseconds, "application/pdf");
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                return ExecutionResult.Fail($"Add page numbers error: {ex.Message}", sw.ElapsedMilliseconds);
+            }
+        });
+    }
+
+    private static (byte[]? PngBytes, double WidthPt, double HeightPt) RenderPageNumberStampPng(
+        string text,
+        SKTypeface typeface,
+        SKShaper shaper,
+        float fontSizePt,
+        SKColor color,
+        bool isUnderline)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return (null, 0, 0);
+
+        const float dpiScale = 4.0f; // 288 DPI crispness
+        float scaledSize = fontSizePt * dpiScale;
+
+        using var font = new SKFont(typeface, scaledSize)
+        {
+            Subpixel = true,
+            Edging = SKFontEdging.SubpixelAntialias
+        };
+        using var paint = new SKPaint
+        {
+            Color = color,
+            IsAntialias = true
+        };
+
+        var shaped = shaper.Shape(text, font);
+        var metrics = font.Metrics;
+        float textW = Math.Max(shaped.Width, font.MeasureText(text));
+        float ascent = Math.Abs(metrics.Ascent);
+        float descent = Math.Abs(metrics.Descent);
+        float pad = 1.5f * dpiScale;
+
+        int bmpW = Math.Max(16, (int)Math.Ceiling(textW + pad * 2));
+        int bmpH = Math.Max(16, (int)Math.Ceiling(ascent + descent + pad * 2));
+
+        using var surface = SKSurface.Create(new SKImageInfo(bmpW, bmpH, SKColorType.Rgba8888, SKAlphaType.Premul));
+        if (surface == null)
+            return (null, 0, 0);
+
+        var canvas = surface.Canvas;
+        canvas.Clear(SKColors.Transparent);
+
+        float baselineY = pad + ascent;
+        canvas.DrawShapedText(shaper, text, pad, baselineY, SKTextAlign.Left, font, paint);
+
+        if (isUnderline)
+        {
+            float ulY = baselineY + Math.Max(1.5f * dpiScale, descent * 0.35f);
+            using var linePaint = new SKPaint
+            {
+                Color = color,
+                StrokeWidth = Math.Max(1.0f, fontSizePt * 0.075f * dpiScale),
+                IsAntialias = true
+            };
+            canvas.DrawLine(pad, ulY, pad + textW, ulY, linePaint);
+        }
+
+        using var snap = surface.Snapshot();
+        using var encoded = snap.Encode(SKEncodedImageFormat.Png, 95);
+        if (encoded == null)
+            return (null, 0, 0);
+
+        return (encoded.ToArray(), bmpW / dpiScale, bmpH / dpiScale);
+    }
 }
