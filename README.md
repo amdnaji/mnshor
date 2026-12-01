@@ -22,7 +22,7 @@
 
 ## Overview
 
-**Mnshor (مَنشُور)** is a fast, privacy-first PDF and document processing suite engineered to run **100% locally on your machine**. Every document operation—merging, splitting, rotating, watermarking, signing, stripping metadata, converting PDFs to/from images (`JPG`/`PNG`/`WebP`), or converting Word (`.docx`), Excel (`.xlsx`), Markdown (`.md`), and PowerPoint (`.pptx`) files—executes **entirely in RAM (`MemoryStream`)** with **zero cloud uploads** and **zero temporary disk writes**.
+**Mnshor (مَنشُور)** is a fast, privacy-first PDF and document processing suite engineered to run **100% locally on your machine**. Every document operation—merging, splitting, rotating, numbering pages, watermarking, signing, stripping metadata, converting PDFs to/from images (`JPG`/`PNG`/`WebP`), or converting Word (`.docx`), Excel (`.xlsx`), Markdown (`.md`), and PowerPoint (`.pptx`) files—executes **entirely in RAM (`MemoryStream`)** with **zero cloud uploads** and **zero temporary disk writes**.
 
 On Windows, Mnshor can run either as a lightweight background Windows Service (`MnshorService` bound strictly to `http://127.0.0.1:5157`) paired with an instant desktop launcher (`Mnshor.Launcher.exe`), or directly as a self-hosted .NET 11 web application.
 
@@ -54,6 +54,7 @@ On Windows, Mnshor can run either as a lightweight background Windows Service (`
 | **10. PowerPoint (`.pptx`) ↔ PDF** | Bidirectional conversion between PowerPoint presentations and PDF 100% in memory using pure-.NET open-source engines. | **PPTX → PDF**: Slide thumbnail inspector with per-slide selection, live upload & conversion progress bars, custom/polygon/hollow shapes (`Hexagon`, `Donut`, `Frame`, arrows, stars, masked images), dark & light themes, speaker notes, slide numbers, compact PDF optimization.<br>**PDF → PPTX**: High-DPI (144 / 216 DPI) page-by-page rendering into valid Microsoft PowerPoint `.pptx` decks with `Match Source`, `16:9`, or `4:3` slide sizing and custom page ranges. |
 | **11. PDF to Images (`JPG` / `PNG` / `WebP`)** | Convert PDF pages into high-DPI images or extract all embedded raster images from a PDF 100% in memory. | **Page to Image**: Visual lazy-loaded page thumbnail picker, custom page ranges (`1-3, 5`), `JPG` / `PNG` / `WebP` output, `Normal (150 DPI)` / `High (216 DPI)` / `Ultra (300 DPI)` quality, live progress bar, direct download for single pages or in-memory `.zip` for multi-page exports.<br>**Extract Embedded Images**: Scans `/XObject` streams (including Form XObjects and `/SMask` transparency) at native resolution with preview gallery, one-click single image download, and batch `.zip` export. |
 | **12. Images to PDF (`JPG` / `PNG` / `WebP`)** | Convert multiple images (`JPG`, `PNG`, `WebP`, `BMP`, `GIF`) into print-ready PDFs 100% in memory. | Multi-image upload (`+ Add More Images`), visual reorder & sort (`A–Z`, `Z–A`, Reverse), per-image & batch `90°` rotation, automatic EXIF orientation fix, **Page Orientation** (`Portrait`/`Landscape`), **Page Size** (`Fit`/`A4`/`US Letter`), **Margins** (`No margin`/`Small`/`Big`), and **Merge into one PDF** or **Separate PDFs (ZIP)**. |
+| **13. Add Page Numbers to PDF** | Stamp customizable, print-ready page numbers across PDF documents 100% in memory. | Live `PDF.js` page thumbnail preview with real-time overlays, 6-spot **Position** grid (Top/Bottom × Left/Center/Right), **CropBox-aware** margins (`Small`/`Recommended`/`Big`), **First page is cover page** toggle, custom starting number & page range (`From`–`To`), format presets (`{n}`, `Page {n}`, `Page {n} of {p}`, `{n} / {p}`, Custom template), **Arabic-Indic numerals (`١، ٢، ٣`)**, and full typography controls (font, size, bold/italic/underline, color, opacity). |
 
 ---
 
@@ -78,7 +79,7 @@ mnshor/
 ├── Mnshor.sln                                # Solution file (.NET 11)
 ├── src/
 │   ├── Mnshor/                               # Main Blazor Interactive Server & Windows Service host
-│   │   ├── Components/Pages/                 # 12 interactive document tool pages
+│   │   ├── Components/Pages/                 # 13 interactive document tool pages
 │   │   ├── Engines/                          # In-memory PDF, Word, Excel, Markdown, PowerPoint, Image, Font & Emoji engines
 │   │   ├── Models/                           # Options, metadata, and execution result models
 │   │   ├── Services/                         # Bilingual (AR/EN) localization & state management
@@ -113,7 +114,7 @@ Then open **`http://localhost:5157`** in your browser.
 
 ### 2. Run the Automated Unit Tests
 
-Mnshor includes a comprehensive `xUnit` suite validating PDF merging, splitting, rotation, page removal, reordering, metadata sanitization, text/image watermarking, PDF signing, Word (`.docx`) conversion, Excel (`.xlsx`) table pagination, Markdown (`.md`) rendering, bidirectional PowerPoint (`.pptx`) ↔ PDF conversion, and bidirectional PDF ↔ Images conversion:
+Mnshor includes a comprehensive `xUnit` suite validating PDF merging, splitting, rotation, page removal, reordering, page numbering, metadata sanitization, text/image watermarking, PDF signing, Word (`.docx`) conversion, Excel (`.xlsx`) table pagination, Markdown (`.md`) rendering, bidirectional PowerPoint (`.pptx`) ↔ PDF conversion, and bidirectional PDF ↔ Images conversion:
 
 ```powershell
 dotnet test Mnshor.sln -c Release

@@ -16,9 +16,14 @@
         <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
             <div class="promo-reel-switcher" role="tablist" aria-label="Promo Reels">
                 <button type="button"
+                        class="promo-reel-tab @(_reelMode == PromoReel.SiteLaunch ? "active" : "")"
+                        @onclick="() => SwitchReel(PromoReel.SiteLaunch)">
+                    @(Loc.IsRtl ? "إطلاق الموقع (جديد)" : "Site Launch (New)")
+                </button>
+                <button type="button"
                         class="promo-reel-tab @(_reelMode == PromoReel.MediaSlides ? "active" : "")"
                         @onclick="() => SwitchReel(PromoReel.MediaSlides)">
-                    @(Loc.IsRtl ? "العروض والصور (جديد)" : "Media & Slides (New)")
+                    @(Loc.IsRtl ? "العروض والصور" : "Media & Slides")
                 </button>
                 <button type="button"
                         class="promo-reel-tab @(_reelMode == PromoReel.SignPdf ? "active" : "")"
@@ -44,7 +49,202 @@
         <div class="promo-grid-bg"></div>
         <div class="promo-prism-beam"></div>
 
-        @if (_reelMode == PromoReel.MediaSlides)
+        @if (_reelMode == PromoReel.SiteLaunch)
+        {
+            var launchClass = IsSceneExiting ? "promo-scene scene-cinematic scene-exiting" : "promo-scene scene-cinematic";
+
+            @if (_currentScene == 1)
+            {
+                <div @key="@("launch-1")" class="@launchClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "إطلاق الموقع الرسمي • مَنشُور" : "OFFICIAL WEBSITE NOW LIVE")</span>
+                    <MnshorLogo Size="104" Animated="true" />
+                    <h2 class="promo-title-xl">@(Loc.IsRtl ? "موقع مَنشُور الرسمي الآن مباشر" : "Mnshor Official Site is Live")</h2>
+                    <p class="promo-lead">@(Loc.IsRtl ? "البديل المحلي والمفتوح المصدر لخدمات الـ PDF السحابية — 100% في الذاكرة" : "The Sovereign, Open-Source Alternative to Cloud PDF Services — 100% In-Memory")</p>
+                    <a href="https://amdnaji.github.io/mnshor-site/" target="_blank" rel="noopener noreferrer" class="site-url-pill" dir="ltr">
+                        <span class="site-url-dot"></span>
+                        <span>amdnaji.github.io/mnshor-site</span>
+                    </a>
+                </div>
+            }
+            else if (_currentScene == 2)
+            {
+                <div @key="@("launch-2")" class="@launchClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "لماذا مَنشُور؟" : "WHY MNSHOR?")</span>
+                    <h2 class="promo-title-xl" style="font-size: clamp(1.5rem, 3.2vw, 2.35rem); margin-top: 0;">
+                        @(Loc.IsRtl ? "صُمّم للخصوصية والسرعة والسيادة الكاملة" : "Engineered for Privacy, Speed & Sovereignty")
+                    </h2>
+                    <div class="why-grid">
+                        <div class="why-card">
+                            <div class="why-card-title">🧠 @(Loc.IsRtl ? "معالجة 100% في الذاكرة (RAM)" : "100% In-Memory RAM Engine")</div>
+                            <div class="why-card-desc">@(Loc.IsRtl ? "لا رفع سحابي ولا ملفات مؤقتة على القرص — بياناتك الحساسة تبقى داخل جهازك فقط." : "Zero cloud uploads and zero temporary disk writes—sensitive files stay strictly on your device.")</div>
+                        </div>
+                        <div class="why-card">
+                            <div class="why-card-title">🧰 @(Loc.IsRtl ? "أدوات شاملة لكل المستندات" : "Universal All-in-One Toolkit")</div>
+                            <div class="why-card-desc">@(Loc.IsRtl ? "يعمل مع كل أنواع الملفات والمستندات بسلاسة — من الـ PDF إلى Office والعروض والصور." : "Handles every document workflow seamlessly—PDFs, Office files, presentations, and images.")</div>
+                        </div>
+                        <div class="why-card">
+                            <div class="why-card-title">⚡ @(Loc.IsRtl ? "سرعة فورية حتى بدون إنترنت" : "Millisecond Speed, Even Offline")</div>
+                            <div class="why-card-desc">@(Loc.IsRtl ? "يعمل محلياً على .NET 11 كخدمة Windows خفيفة أو تطبيق محمول وجاهز للبيئات المعزولة." : "Native .NET 11 performance—runs as a local Windows Service or portable app, air-gap ready.")</div>
+                        </div>
+                        <div class="why-card">
+                            <div class="why-card-title">🔓 @(Loc.IsRtl ? "مجاني ومفتوح المصدر (MIT)" : "Free & Open Source (MIT)")</div>
+                            <div class="why-card-desc">@(Loc.IsRtl ? "بدون حسابات، بدون اشتراكات شهرية، بدون حدود يومية، وبكود شفاف بالكامل." : "No sign-ups, no subscriptions, no daily caps, and 100% transparent auditable source code.")</div>
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (_currentScene == 3)
+            {
+                <div @key="@("launch-3")" class="@launchClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "البديل السيادي للخدمات السحابية" : "THE SOVEREIGN ALTERNATIVE TO CLOUD SERVICES")</span>
+                    <h2 class="promo-title-xl" style="font-size: clamp(1.45rem, 3.1vw, 2.25rem); margin-top: 0;">
+                        @(Loc.IsRtl ? "خدمات PDF السحابية مقابل مَنشُور المحلي" : "Cloud PDF Services vs. Mnshor Local-First")
+                    </h2>
+                    <div class="vs-grid">
+                        <div class="vs-col vs-col-cloud">
+                            <div class="vs-col-header">☁️ @(Loc.IsRtl ? "خدمات الـ PDF السحابية" : "Cloud PDF Services")</div>
+                            <div class="vs-row"><span class="vs-icon-bad">✕</span><span>@(Loc.IsRtl ? "رفع العقود والملفات الحساسة لخوادم خارجية" : "Uploads sensitive contracts & decks to remote servers")</span></div>
+                            <div class="vs-row"><span class="vs-icon-bad">✕</span><span>@(Loc.IsRtl ? "حدود يومية، قيود حجم، واشتراكات مدفوعة" : "Daily task caps, file-size paywalls & subscriptions")</span></div>
+                            <div class="vs-row"><span class="vs-icon-bad">✕</span><span>@(Loc.IsRtl ? "يتطلب إنترنت ويعرّضك لمخاطر الاحتفاظ بالبيانات" : "Requires internet & third-party data retention risk")</span></div>
+                            <div class="vs-row"><span class="vs-icon-bad">✕</span><span>@(Loc.IsRtl ? "برمجيات مغلقة غير قابلة للتدقيق" : "Closed-source black box with tracking & ads")</span></div>
+                        </div>
+                        <div class="vs-col vs-col-mnshor">
+                            <div class="vs-col-header">🛡️ @(Loc.IsRtl ? "مَنشُور (بديل محلي 100%)" : "Mnshor (100% Local Alternative)")</div>
+                            <div class="vs-row"><span class="vs-icon-good">✓</span><span>@(Loc.IsRtl ? "معالجة 100% داخل RAM — صفر رفع سحابي" : "100% In-Memory RAM — zero bytes leave your machine")</span></div>
+                            <div class="vs-row"><span class="vs-icon-good">✓</span><span>@(Loc.IsRtl ? "ملفات غير محدودة وبلا قيود — مجاناً بالكامل" : "Unlimited files with no paywalls — completely free")</span></div>
+                            <div class="vs-row"><span class="vs-icon-good">✓</span><span>@(Loc.IsRtl ? "يعمل بدون إنترنت وفي الشبكات المعزولة" : "Works 100% offline & in air-gapped networks")</span></div>
+                            <div class="vs-row"><span class="vs-icon-good">✓</span><span>@(Loc.IsRtl ? "مفتوح المصدر (MIT) مع مثبت MSI ونسخة محمولة" : "MIT Open Source with Windows MSI & Portable ZIP")</span></div>
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (_currentScene == 4)
+            {
+                <div @key="@("launch-4")" class="@launchClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "جميع أدوات الـ PDF والتوقيع والحماية" : "ALL CORE PDF, SIGNING & SECURITY TOOLS")</span>
+                    <h2 class="promo-title-xl" style="font-size: clamp(1.45rem, 3vw, 2.2rem); margin-top: 0;">
+                        @(Loc.IsRtl ? "تحكم شامل في مستندات PDF" : "Complete PDF Manipulation & E-Signing")
+                    </h2>
+                    <div class="bento-tools-grid">
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">📎 @(Loc.IsRtl ? "دمج PDF" : "Merge PDF")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "تجميع عدة ملفات وترتيبها فورياً" : "Combine & reorder multiple PDFs")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">✂️ @(Loc.IsRtl ? "تقسيم وفصل" : "Split & Burst")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "نطاقات مخصصة أو فصل كامل بـ ZIP" : "Custom ranges or burst to ZIP")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">🔄 @(Loc.IsRtl ? "تدوير الصفحات" : "Rotate Pages")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "تدوير فردي أو دفعي 90° / 180°" : "Individual or batch 90° / 180°")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">🗑️ @(Loc.IsRtl ? "حذف الصفحات" : "Remove Pages")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "حذف بصري سريع أو بنطاقات" : "Visual click-to-remove or ranges")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">↕️ @(Loc.IsRtl ? "إعادة ترتيب وعكس" : "Reorder & Reverse")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "تسلسل مخصص أو عكس كامل بنقرة" : "Custom sequence or 1-click reverse")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">🧹 @(Loc.IsRtl ? "منظف الخصوصية" : "Privacy Sanitizer")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "تعديل أو مسح البيانات الوصفية و XMP" : "Edit or strip metadata & XMP")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">💧 @(Loc.IsRtl ? "علامة مائية" : "Watermark PDF")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "نصوص مخصصة أو شعارات وفسيفساء" : "Text/logo stamps & mosaic tiling")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">✍️ @(Loc.IsRtl ? "توقيع PDF" : "Sign PDF")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "خطوط النظام، رسم حر، وتاريخ وختم" : "OS fonts, freehand draw & stamps")</div>
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (_currentScene == 5)
+            {
+                <div @key="@("launch-5")" class="@launchClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "محركات تحويل الأوفيس والعروض والصور" : "ALL OFFICE, SLIDES & IMAGE CONVERTERS")</span>
+                    <h2 class="promo-title-xl" style="font-size: clamp(1.45rem, 3vw, 2.2rem); margin-top: 0;">
+                        @(Loc.IsRtl ? "تحويل شامل بدون الحاجة لتثبيت Office" : "Universal Conversion — No Office Required")
+                    </h2>
+                    <div class="bento-tools-grid cols-3">
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">📝 @(Loc.IsRtl ? "Word (.docx) → PDF" : "Word (.docx) → PDF")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "عناوين، جداول، قوائم، وصور بدقة عالية" : "Headings, tables, lists & crisp images")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">📊 @(Loc.IsRtl ? "Excel (.xlsx) → PDF" : "Excel (.xlsx) → PDF")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "أوراق متعددة، معاينة حية، وتكرار الترويسة" : "Multi-sheet, live preview & headers")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">⌨️ @(Loc.IsRtl ? "Markdown (.md) → PDF" : "Markdown Studio → PDF")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "محرر حي مع قوالب جاهزة وجداول" : "Live editor with ready templates & tables")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">📽️ @(Loc.IsRtl ? "PowerPoint (.pptx) ↔ PDF" : "PowerPoint (.pptx) ↔ PDF")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "تحويل ثنائي الاتجاه بين الشرائح و PDF" : "Bidirectional slides ↔ PDF in RAM")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">🖼️ @(Loc.IsRtl ? "PDF → صور (JPG/PNG/WebP)" : "PDF → Images (JPG/PNG/WebP)")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "تصدير الصفحات أو استخراج الصور المضمنة" : "Render pages or extract embedded")</div>
+                        </div>
+                        <div class="bento-tool-tile">
+                            <div class="bento-tile-title">🗂️ @(Loc.IsRtl ? "الصور → PDF" : "Images → PDF")</div>
+                            <div class="bento-tile-sub">@(Loc.IsRtl ? "دمج صور JPG/PNG/WebP مع التحكم بالهوامش" : "Merge JPG/PNG/WebP with layout control")</div>
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (_currentScene == 6)
+            {
+                <div @key="@("launch-6")" class="@launchClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "منصة واحدة تغنيك عن كل المواقع السحابية" : "ONE SOVEREIGN SUITE. ZERO COMPROMISE.")</span>
+                    <h2 class="promo-title-xl" style="font-size: clamp(1.5rem, 3.2vw, 2.4rem); margin-top: 0;">
+                        @(Loc.IsRtl ? "قوة 13+ أداة في تطبيق محلي واحد" : "13+ Pro Tools in One Lightweight Local App")
+                    </h2>
+                    <div class="stat-cards-row">
+                        <div class="stat-card">
+                            <div class="stat-value">13+</div>
+                            <div class="stat-label">@(Loc.IsRtl ? "أداة متكاملة" : "Document Tools")</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-value">0 KB</div>
+                            <div class="stat-label">@(Loc.IsRtl ? "مرفوعة للسحابة" : "Uploaded to Cloud")</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-value">100%</div>
+                            <div class="stat-label">@(Loc.IsRtl ? "في الذاكرة RAM" : "In-Memory RAM")</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-value">MIT</div>
+                            <div class="stat-label">@(Loc.IsRtl ? "مفتوح المصدر" : "Open Source")</div>
+                        </div>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div @key="@("launch-7")" class="@launchClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "جرّب مَنشُور اليوم مجاناً" : "TRY MNSHOR TODAY — 100% FREE & OPEN SOURCE")</span>
+                    <MnshorLogo Size="90" Animated="true" />
+                    <h2 class="promo-title-xl" style="font-size: clamp(1.55rem, 3.5vw, 2.55rem);">@(Loc.IsRtl ? "بديلك المحلي والآمن لخدمات الـ PDF السحابية" : "Your Local Alternative to Cloud PDF Tools")</h2>
+                    <div class="promo-finale-actions">
+                        <a href="https://amdnaji.github.io/mnshor-site/" target="_blank" rel="noopener noreferrer" class="promo-cta-btn" style="margin-top: 0;" dir="ltr">
+                            <span>🌐</span>
+                            <span>amdnaji.github.io/mnshor-site</span>
+                        </a>
+                        <a href="https://github.com/amdnaji/mnshor" target="_blank" rel="noopener noreferrer" class="promo-github-pill" dir="ltr">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M12 0.297C5.37 0.297 0 5.67 0 12.297c0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+                            </svg>
+                            <span>github.com/amdnaji/mnshor</span>
+                        </a>
+                    </div>
+                </div>
+            }
+        }
+        else if (_reelMode == PromoReel.MediaSlides)
         {
             var cinemaClass = IsSceneExiting ? "promo-scene scene-cinematic scene-exiting" : "promo-scene scene-cinematic";
 
@@ -118,7 +318,7 @@
                         </div>
                     </div>
                     <div class="promo-pills-row">
-                        <span class="promo-chip">@(Loc.IsRtl ? "دعم كامل للعربية (RTL)" : "Native Arabic RTL Shaping")</span>
+                        <span class="promo-chip">@(Loc.IsRtl ? "دقة طباعة فائقة لكل الشرائح" : "Crisp Vector & Slide Fidelity")</span>
                         <span class="promo-chip">@(Loc.IsRtl ? "بدون الحاجة لـ Office" : "No Office Installed Needed")</span>
                     </div>
                 </div>
@@ -261,8 +461,8 @@
                             <div class="why-card-desc">@(Loc.IsRtl ? "كود برمجي شفاف بالكامل على GitHub يمكنك فحصه والاعتماد عليه واستضافته محلياً." : "Fully transparent, auditable code on GitHub—verify every line or self-host anywhere.")</div>
                         </div>
                         <div class="why-card">
-                            <div class="why-card-title">⚡ @(Loc.IsRtl ? "دعم أصيل للعربية وسرعة بلا إنترنت" : "Native Arabic RTL & Offline Speed")</div>
-                            <div class="why-card-desc">@(Loc.IsRtl ? "تشكيل عربي احترافي (HarfBuzz) ومعالجة فورية بالملي ثانية حتى بدون اتصال إنترنت." : "First-class Arabic shaping (HarfBuzz) and millisecond execution—even completely offline.")</div>
+                            <div class="why-card-title">⚡ @(Loc.IsRtl ? "أداة واحدة لكل ملفاتك وسرعة بلا إنترنت" : "Universal Toolkit & Offline Speed")</div>
+                            <div class="why-card-desc">@(Loc.IsRtl ? "يعمل مع كل المستندات بسرعة فورية بالملي ثانية حتى بدون أي اتصال بالإنترنت." : "Built to handle any document workflow in milliseconds—even completely offline.")</div>
                         </div>
                     </div>
                 </div>
@@ -376,7 +576,7 @@
                             <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
                         </svg>
                         <div style="font-weight: 700; color: #0F172A; font-size: 0.98rem;">@Loc["DragDropPrompt"]</div>
-                        <div style="font-size: 0.8rem; color: #475569;">@(Loc.IsRtl ? "خطوط النظام العربية والإنجليزية + رسم حر + ختم رسمي" : "OS Fonts (EN/AR) • Freehand Draw • Official Stamp")</div>
+                        <div style="font-size: 0.8rem; color: #475569;">@(Loc.IsRtl ? "خطوط النظام + رسم حر + ختم رسمي" : "OS Fonts • Freehand Draw • Official Stamp")</div>
                     </div>
                 </div>
             }
@@ -504,11 +704,11 @@
                             <div class="sim-feature-text">
                                 @if (Loc.IsRtl)
                                 {
-                                    <strong>خطوط النظام (OS Fonts) العربية والإنجليزية:</strong><span> اكتب توقيعك بخطوط الرقعة والتوقيع مع خط زخرفي سفلي.</span>
+                                    <strong>خطوط النظام (OS Fonts):</strong><span> اكتب توقيعك بخطوط التوقيع والخطوط الاحترافية مع خط زخرفي سفلي.</span>
                                 }
                                 else
                                 {
-                                    <strong>Arabic &amp; English OS Fonts:</strong><span> Type signatures in real system script fonts with optional flourish underline.</span>
+                                    <strong>System OS Fonts:</strong><span> Type signatures in real system script fonts with optional flourish underline.</span>
                                 }
                             </div>
                         </div>
@@ -543,11 +743,11 @@
                             <div class="sim-feature-text">
                                 @if (Loc.IsRtl)
                                 {
-                                    <strong>دعم المستندات الكبيرة بدقة عالية:</strong><span> معاينة فائقة الوضوح مع تنقل سريع بين الصفحات (حتى 500 ميجابايت).</span>
+                                    <strong>دعم المستندات الكبيرة بدقة عالية:</strong><span> معاينة فائقة الوضوح مع تنقل سريع بين الصفحات.</span>
                                 }
                                 else
                                 {
-                                    <strong>Large PDF Ready (Up to 500 MB):</strong><span> High-DPI page canvas with instant page jumping and smooth navigation.</span>
+                                    <strong>Large PDF Ready:</strong><span> High-DPI page canvas with instant page jumping and smooth navigation.</span>
                                 }
                             </div>
                         </div>
@@ -614,13 +814,14 @@
 </div>
 
 @code {
-    private enum PromoReel { MediaSlides, SignPdf, Suite }
+    private enum PromoReel { SiteLaunch, MediaSlides, SignPdf, Suite }
 
+    private static readonly double[] LaunchSceneStarts = [0.0, 4.5, 9.5, 15.0, 20.5, 25.5, 30.5];
     private static readonly double[] MediaSceneStarts = [0.0, 4.5, 9.0, 13.5, 18.0, 22.5, 27.5, 32.5];
     private static readonly double[] SuiteSceneStarts = [0.0, 4.0, 8.0, 13.0, 17.5];
     private static readonly double[] SignSceneStarts = [0.0, 4.0, 8.5, 13.5, 19.0, 22.5, 26.5];
 
-    private PromoReel _reelMode = PromoReel.MediaSlides;
+    private PromoReel _reelMode = PromoReel.SiteLaunch;
     private double _elapsedSeconds = 0.0;
     private int _currentScene = 1;
     private bool _isPlaying = true;
@@ -629,12 +830,14 @@
 
     private int SceneCount => _reelMode switch
     {
+        PromoReel.SiteLaunch => 7,
         PromoReel.MediaSlides => 8,
         PromoReel.SignPdf => 7,
         _ => 5
     };
     private double TotalDurationSeconds => _reelMode switch
     {
+        PromoReel.SiteLaunch => 35.0,
         PromoReel.MediaSlides => 37.0,
         PromoReel.SignPdf => 30.0,
         _ => 22.0
@@ -645,9 +848,16 @@
     {
         get
         {
-            if (!_isPlaying || _reelMode != PromoReel.MediaSlides) return false;
-            double sceneEnd = _currentScene < MediaSceneStarts.Length
-                ? MediaSceneStarts[_currentScene]
+            if (!_isPlaying) return false;
+            double[]? starts = _reelMode switch
+            {
+                PromoReel.SiteLaunch => LaunchSceneStarts,
+                PromoReel.MediaSlides => MediaSceneStarts,
+                _ => null
+            };
+            if (starts is null) return false;
+            double sceneEnd = _currentScene < starts.Length
+                ? starts[_currentScene]
                 : TotalDurationSeconds;
             return (sceneEnd - _elapsedSeconds) <= 0.45 && (sceneEnd - _elapsedSeconds) > 0.0;
         }
@@ -701,6 +911,17 @@
 
     private int ComputeScene(double t)
     {
+        if (_reelMode == PromoReel.SiteLaunch)
+        {
+            if (t < 4.5) return 1;
+            if (t < 9.5) return 2;
+            if (t < 15.0) return 3;
+            if (t < 20.5) return 4;
+            if (t < 25.5) return 5;
+            if (t < 30.5) return 6;
+            return 7;
+        }
+
         if (_reelMode == PromoReel.MediaSlides)
         {
             if (t < 4.5) return 1;
@@ -756,6 +977,7 @@
         if (scene < 1 || scene > SceneCount) return;
         var starts = _reelMode switch
         {
+            PromoReel.SiteLaunch => LaunchSceneStarts,
             PromoReel.MediaSlides => MediaSceneStarts,
             PromoReel.Suite => SuiteSceneStarts,
             _ => SignSceneStarts

@@ -1853,4 +1853,88 @@ End of report.
         Assert.False(res.Success);
         Assert.NotEmpty(res.ErrorMessage);
     }
+
+    // =========================================================================
+    // Add Page Numbers Tests (Single / Facing / Cover / Arabic-Indic / Range)
+    // =========================================================================
+
+    [Fact]
+    public async Task FastPdfEngine_AddPageNumbers_SinglePagesBottomCenter_Succeeds()
+    {
+        var doc = new DocumentItem { FileName = "Report.pdf", Data = CreateSamplePdf(5, "Report") };
+        var opts = new PdfPageNumberOptions
+        {
+            Position = PageNumberPosition.BottomCenter,
+            Margin = PageNumberMargin.Recommended,
+            FormatPreset = PageNumberFormatPreset.PageNOfP,
+            FontSize = 12f,
+            IsBold = true
+        };
+
+        var res = await _pdfEngine.AddPageNumbersAsync(doc, opts);
+
+        Assert.True(res.Success, res.ErrorMessage);
+        Assert.Equal("application/pdf", res.ContentType);
+        Assert.EndsWith(".pdf", res.OutputFileName, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(5, _pdfEngine.GetPageCount(res.OutputData));
+        Assert.Contains("5 page(s)", res.Summary);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_AddPageNumbers_CoverPageAndRange_Succeeds()
+    {
+        var doc = new DocumentItem { FileName = "Book.pdf", Data = CreateSamplePdf(6, "Chapter") };
+        var opts = new PdfPageNumberOptions
+        {
+            FirstPageIsCover = true,
+            Position = PageNumberPosition.BottomRight,
+            Margin = PageNumberMargin.Big,
+            FirstNumber = 10,
+            FromPage = 1,
+            ToPage = 4,
+            FormatPreset = PageNumberFormatPreset.NSlashP,
+            IsUnderline = true
+        };
+
+        var res = await _pdfEngine.AddPageNumbersAsync(doc, opts);
+
+        Assert.True(res.Success, res.ErrorMessage);
+        Assert.Equal(6, _pdfEngine.GetPageCount(res.OutputData));
+        // Pages 1..4 minus cover page 1 = 3 numbered pages (2, 3, 4)
+        Assert.Contains("3 page(s)", res.Summary);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_AddPageNumbers_ArabicTemplateAndIndicDigits_Succeeds()
+    {
+        var doc = new DocumentItem { FileName = "ArabicReport.pdf", Data = CreateSamplePdf(3, "تقرير") };
+        var opts = new PdfPageNumberOptions
+        {
+            FormatPreset = PageNumberFormatPreset.PageNOfP,
+            UseArabicIndicDigits = true,
+            Position = PageNumberPosition.TopLeft,
+            OpacityPercent = 85
+        };
+
+        Assert.Equal("صفحة ١ من ٣", opts.FormatLabel(1, 3, preferArabicPreset: true));
+
+        var res = await _pdfEngine.AddPageNumbersAsync(doc, opts, preferArabicPreset: true);
+
+        Assert.True(res.Success, res.ErrorMessage);
+        Assert.Equal(3, _pdfEngine.GetPageCount(res.OutputData));
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_AddPageNumbers_InvalidInput_FailsSafely()
+    {
+        var emptyRes = await _pdfEngine.AddPageNumbersAsync(
+            new DocumentItem { FileName = "Empty.pdf", Data = Array.Empty<byte>() },
+            new PdfPageNumberOptions());
+        Assert.False(emptyRes.Success);
+
+        var badRangeRes = await _pdfEngine.AddPageNumbersAsync(
+            new DocumentItem { FileName = "Doc.pdf", Data = CreateSamplePdf(3) },
+            new PdfPageNumberOptions { FromPage = 3, ToPage = 1 });
+        Assert.False(badRangeRes.Success);
+    }
 }

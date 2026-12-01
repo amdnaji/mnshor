@@ -1,0 +1,541 @@
+@page "/page-numbers"
+@page "/add-page-numbers"
+@rendermode InteractiveServer
+@inject LocalizationState Loc
+@inject IPdfEngine PdfEngine
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<PageTitle>@Loc["PageNumbersTitle"] - @Loc["AppName"]</PageTitle>
+
+<a href="/" class="back-link">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+    </svg>
+    <span>@Loc["BackToTools"]</span>
+</a>
+
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h1 class="panel-title">@Loc["PageNumbersTitle"]</h1>
+            <p class="panel-desc">@Loc["PageNumbersDesc"]</p>
+        </div>
+    </div>
+
+    @if (isLoadingFile)
+    {
+        <div class="mnshor-loading-card">
+            <div class="mnshor-spinner"></div>
+            <div style="font-weight: 700; font-size: 1rem; color: var(--text-primary);">@loadingFileName</div>
+            <div style="font-size: 0.88rem; color: var(--text-secondary);">@Loc["LoadingPdfFile"]</div>
+        </div>
+    }
+
+    @if (selectedFile == null)
+    {
+        <label class="smart-dropzone" style="@(isLoadingFile ? "display: none;" : "")">
+            <InputFile class="dropzone-input-overlay" OnChange="OnFileSelectedAsync" accept=".pdf" />
+            <div class="dropzone-icon" style="color: #0D9488; background: #F0FDFA;">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                    <line x1="9" y1="15" x2="15" y2="15"></line>
+                    <line x1="12" y1="12" x2="12" y2="18"></line>
+                </svg>
+            </div>
+            <div class="dropzone-text">@Loc["SelectPdfForNumbersPrompt"]</div>
+            <div class="dropzone-subtext">PDF — 100% Local In-Memory Stamping with Live Preview (Max 500 MB)</div>
+        </label>
+    }
+    else
+    {
+        <div class="excel-md-workspace">
+            <!-- Left Main Stage: Live Page Preview with Real-Time Page Number Overlay -->
+            <div class="watermark-main-stage">
+                <div class="file-item" style="margin-bottom: 1rem;">
+                    <div class="file-info">
+                        <div class="file-icon" style="color: #0D9488;">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="file-name">@selectedFile.FileName</div>
+                            <div class="file-meta-badges">
+                                <span class="file-badge">@selectedFile.FormattedSize</span>
+                                <span class="file-badge badge-accent">@selectedFile.PageCount @Loc["PagesCount"]</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="button" class="btn-lang" @onclick="ResetFileAsync" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-surface);">
+                        <span>@Loc["Remove"]</span>
+                    </button>
+                </div>
+
+                <!-- Paginated PDF Thumbnail Grid with Live Overlay -->
+                <div id="page-numbers-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 1rem;">
+                    @for (int p = PageStart; p <= PageEnd; p++)
+                    {
+                        int pageNum = p;
+                        string? previewLabel = GetLivePreviewLabel(pageNum);
+                        <div @key="pageNum" class="page-thumbnail-card" style="border-color: var(--border-subtle); gap: 0.45rem;">
+                            <div class="page-card-header">
+                                <span class="page-index-pill">@Loc["Page"] @pageNum</span>
+                                @if (previewLabel == null)
+                                {
+                                    <span style="font-size: 0.7rem; color: var(--text-secondary); font-weight: 600;">
+                                        @(options.FirstPageIsCover && pageNum == 1 ? Loc["CoverPageSkippedBadge"] : "—")
+                                    </span>
+                                }
+                            </div>
+                            <div class="preview-canvas-holder" data-pdf-page="@pageNum" style="position: relative; width: 100%; min-height: 160px; display: flex; align-items: center; justify-content: center; background: #FFFFFF; border-radius: 6px; overflow: hidden; border: 1px solid var(--border-subtle);">
+                                <img class="page-thumbnail-canvas" alt="Page @pageNum" style="width: 100%; height: auto; display: block;" />
+                                @if (!string.IsNullOrEmpty(previewLabel))
+                                {
+                                    <div style="@GetOverlayStyle(options.Position)" dir="auto">@previewLabel</div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                @if (TotalGridPages > 1)
+                {
+                    <div style="display: flex; justify-content: center; align-items: center; gap: 0.65rem; margin-top: 1.1rem;">
+                        <button type="button" class="wm-preset-chip" disabled="@(currentGridPage <= 1)" @onclick="() => GoToGridPageAsync(currentGridPage - 1)">‹</button>
+                        <span style="font-size: 0.84rem; font-weight: 600; color: var(--text-secondary);">@currentGridPage / @TotalGridPages</span>
+                        <button type="button" class="wm-preset-chip" disabled="@(currentGridPage >= TotalGridPages)" @onclick="() => GoToGridPageAsync(currentGridPage + 1)">›</button>
+                    </div>
+                }
+            </div>
+
+            <!-- Right Sidebar: iLovePDF Add Page Numbers Controls -->
+            <aside class="watermark-sidebar">
+                <div class="watermark-sidebar-header">
+                    @Loc["PageSetupTitle"]
+                </div>
+
+                <div class="watermark-sidebar-body">
+                    <!-- Cover Page Option -->
+                    <div class="wm-section">
+                        <label class="mosaic-toggle-card @(options.FirstPageIsCover ? "active" : "")">
+                            <input type="checkbox" @bind="options.FirstPageIsCover" />
+                            <span style="font-size: 0.8rem; font-weight: 600;">@Loc["FirstPageCoverToggle"]</span>
+                        </label>
+                    </div>
+
+                    <!-- Position 6-Spot Visual Grid -->
+                    <div class="wm-section">
+                        <label class="wm-label">@Loc["NumberPositionLabel"]</label>
+                        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.35rem; padding: 0.55rem; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-subtle, #F8FAFC);">
+                            @foreach (var pos in new[] { PageNumberPosition.TopLeft, PageNumberPosition.TopCenter, PageNumberPosition.TopRight })
+                            {
+                                bool active = options.Position == pos;
+                                <button type="button"
+                                        class="layer-card @(active ? "active" : "")"
+                                        style="height: 30px; padding: 0; font-size: 0.72rem;"
+                                        title="@pos"
+                                        @onclick="() => options.Position = pos">
+                                    @(active ? "●" : "○")
+                                </button>
+                            }
+                            <div style="grid-column: 1 / -1; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; color: var(--text-secondary); opacity: 0.65;">
+                                — PDF —
+                            </div>
+                            @foreach (var pos in new[] { PageNumberPosition.BottomLeft, PageNumberPosition.BottomCenter, PageNumberPosition.BottomRight })
+                            {
+                                bool active = options.Position == pos;
+                                <button type="button"
+                                        class="layer-card @(active ? "active" : "")"
+                                        style="height: 30px; padding: 0; font-size: 0.72rem;"
+                                        title="@pos"
+                                        @onclick="() => options.Position = pos">
+                                    @(active ? "●" : "○")
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Margin -->
+                    <div class="wm-section">
+                        <label class="wm-label">@Loc["MarginLabel"]</label>
+                        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem;">
+                            <button type="button" class="layer-card @(options.Margin == PageNumberMargin.Small ? "active" : "")" @onclick="() => options.Margin = PageNumberMargin.Small">@Loc["MarginSmall"]</button>
+                            <button type="button" class="layer-card @(options.Margin == PageNumberMargin.Recommended ? "active" : "")" @onclick="() => options.Margin = PageNumberMargin.Recommended">@Loc["MarginRecommended"]</button>
+                            <button type="button" class="layer-card @(options.Margin == PageNumberMargin.Big ? "active" : "")" @onclick="() => options.Margin = PageNumberMargin.Big">@Loc["MarginBig"]</button>
+                        </div>
+                    </div>
+
+                    <!-- Pages Range & First Number -->
+                    <div class="wm-section">
+                        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem;">
+                            <div>
+                                <label class="wm-label" style="font-size: 0.72rem;">@Loc["FirstNumberLabel"]</label>
+                                <input type="number" class="compact-input" style="width: 100%; padding: 0.4rem;" min="0" @bind="options.FirstNumber" />
+                            </div>
+                            <div>
+                                <label class="wm-label" style="font-size: 0.72rem;">@Loc["FromPageLabel"]</label>
+                                <input type="number" class="compact-input" style="width: 100%; padding: 0.4rem;" min="1" max="@selectedFile.PageCount" @bind="options.FromPage" />
+                            </div>
+                            <div>
+                                <label class="wm-label" style="font-size: 0.72rem;">@Loc["ToPageLabel"]</label>
+                                <input type="number" class="compact-input" style="width: 100%; padding: 0.4rem;" min="1" max="@selectedFile.PageCount" @bind="toPageValue" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Format & Arabic-Indic Digits -->
+                    <div class="wm-section">
+                        <label class="wm-label">@Loc["NumberFormatLabel"]</label>
+                        <select class="compact-input" style="width: 100%; padding: 0.48rem;" @bind="options.FormatPreset">
+                            <option value="@PageNumberFormatPreset.NumberOnly">@Loc["FormatNumberOnly"]</option>
+                            <option value="@PageNumberFormatPreset.PageN">@Loc["FormatPageN"]</option>
+                            <option value="@PageNumberFormatPreset.PageNOfP">@Loc["FormatPageNOfP"]</option>
+                            <option value="@PageNumberFormatPreset.NSlashP">@Loc["FormatNSlashP"]</option>
+                            <option value="@PageNumberFormatPreset.Custom">@Loc["FormatCustom"]</option>
+                        </select>
+
+                        @if (options.FormatPreset == PageNumberFormatPreset.Custom)
+                        {
+                            <input type="text"
+                                   class="compact-input"
+                                   style="width: 100%; margin-top: 0.4rem; padding: 0.45rem;"
+                                   placeholder="Page {n} of {p}"
+                                   dir="auto"
+                                   @bind="options.CustomTemplate"
+                                   @bind:event="oninput" />
+                        }
+
+                        <label class="mosaic-toggle-card @(options.UseArabicIndicDigits ? "active" : "")" style="margin-top: 0.45rem;">
+                            <input type="checkbox" @bind="options.UseArabicIndicDigits" />
+                            <span style="font-size: 0.8rem; font-weight: 600;">@Loc["ArabicIndicDigitsToggle"]</span>
+                        </label>
+                    </div>
+
+                    <!-- Typography -->
+                    <div class="wm-section">
+                        <label class="wm-label">@Loc["TypographyLabel"]</label>
+                        <div style="display: grid; grid-template-columns: 1fr 74px; gap: 0.4rem;">
+                            <select class="compact-input" style="width: 100%; padding: 0.45rem;" @bind="options.FontFamily">
+                                <option value="Segoe UI">Segoe UI</option>
+                                <option value="Arial">Arial</option>
+                                <option value="Times New Roman">Times New Roman</option>
+                                <option value="Calibri">Calibri</option>
+                                <option value="Tahoma">Tahoma</option>
+                            </select>
+                            <input type="number" class="compact-input" style="width: 100%; padding: 0.45rem;" min="6" max="48" step="1" @bind="options.FontSize" />
+                        </div>
+
+                        <div style="display: flex; gap: 0.35rem; align-items: center; margin-top: 0.45rem;">
+                            <button type="button" class="wm-preset-chip" style="@(options.IsBold ? "background: var(--brand-primary); color: #fff; border-color: var(--brand-primary);" : "") font-weight: 800;" @onclick="() => options.IsBold = !options.IsBold">B</button>
+                            <button type="button" class="wm-preset-chip" style="@(options.IsItalic ? "background: var(--brand-primary); color: #fff; border-color: var(--brand-primary);" : "") font-style: italic;" @onclick="() => options.IsItalic = !options.IsItalic">I</button>
+                            <button type="button" class="wm-preset-chip" style="@(options.IsUnderline ? "background: var(--brand-primary); color: #fff; border-color: var(--brand-primary);" : "") text-decoration: underline;" @onclick="() => options.IsUnderline = !options.IsUnderline">U</button>
+                            <input type="color" style="width: 34px; height: 28px; border: 1px solid var(--border-subtle); border-radius: 6px; padding: 2px; cursor: pointer;" @bind="options.TextColorHex" />
+                            <input type="range" min="20" max="100" step="5" style="flex: 1;" title="Opacity: @(options.OpacityPercent)%" @bind="options.OpacityPercent" @bind:event="oninput" />
+                            <span style="font-size: 0.72rem; color: var(--text-secondary); min-width: 32px; text-align: end;">@options.OpacityPercent%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="watermark-sidebar-footer">
+                    <button type="button"
+                            class="btn-primary-action"
+                            disabled="@isProcessing"
+                            @onclick="ExecuteAddPageNumbersAsync">
+                        @if (isProcessing)
+                        {
+                            <span>@Loc["Processing"] (@convertProgressPercent%)</span>
+                        }
+                        else
+                        {
+                            <span>@Loc["AddPageNumbersBtn"]</span>
+                        }
+                    </button>
+
+                    @if (isProcessing)
+                    {
+                        <div class="mnshor-progress-wrap">
+                            <div class="mnshor-progress-header">
+                                <span>@convertStatusText</span>
+                                <span>@convertProgressPercent%</span>
+                            </div>
+                            <div class="mnshor-progress-track">
+                                <div class="mnshor-progress-fill" style="width: @(convertProgressPercent)%;"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </aside>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div style="margin-top: 1.25rem; padding: 0.85rem 1.25rem; background: var(--danger-surface); border: 1px solid var(--danger-border); border-radius: 8px; color: var(--danger); font-size: 0.9rem;">
+            @errorMessage
+        </div>
+    }
+
+    @if (lastResult != null && lastResult.Success)
+    {
+        <div class="telemetry-card">
+            <div class="telemetry-header">
+                <span style="display: flex; align-items: center; gap: 0.4rem;">
+                    <span>✓ @Loc["PageNumbersSuccess"]</span>
+                </span>
+                <span class="telemetry-speed">⚡ @lastResult.ElapsedMilliseconds @Loc["Milliseconds"]</span>
+            </div>
+            <div class="telemetry-summary">@lastResult.Summary</div>
+            <div class="telemetry-note">@Loc["ZeroDiskIoNotice"]</div>
+            <div style="margin-top: 0.35rem;">
+                <button type="button" class="btn-primary-action" style="padding: 0.65rem 1.5rem; font-size: 0.92rem; width: auto;" @onclick="DownloadAgainAsync">
+                    <span>@Loc["DownloadResult"] (@lastResult.OutputFileName)</span>
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private const int PagesPerGridView = 24;
+
+    private PdfPageNumberOptions options = new();
+    private DocumentItem? selectedFile;
+    private int toPageValue = 1;
+
+    private bool isLoadingFile = false;
+    private string loadingFileName = string.Empty;
+
+    private bool isProcessing = false;
+    private int convertProgressPercent = 0;
+    private string convertStatusText = string.Empty;
+
+    private bool needsPreviewInit = false;
+    private bool needsPreviewSync = false;
+    private int currentGridPage = 1;
+
+    private string? errorMessage;
+    private ExecutionResult? lastResult;
+
+    private int TotalGridPages => selectedFile == null ? 1 : Math.Max(1, (int)Math.Ceiling(selectedFile.PageCount / (double)PagesPerGridView));
+    private int PageStart => ((currentGridPage - 1) * PagesPerGridView) + 1;
+    private int PageEnd => selectedFile == null ? 0 : Math.Min(selectedFile.PageCount, currentGridPage * PagesPerGridView);
+
+    protected override void OnInitialized()
+    {
+        Loc.OnChange += StateHasChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (needsPreviewInit && selectedFile != null)
+        {
+            needsPreviewInit = false;
+            try
+            {
+                await JS.InvokeVoidAsync("mnshor.initLazyPdfPreview", "page-numbers-grid", selectedFile.Data);
+            }
+            catch { }
+        }
+        else if (needsPreviewSync && selectedFile != null)
+        {
+            needsPreviewSync = false;
+            try
+            {
+                await JS.InvokeVoidAsync("mnshor.syncLazyThumbnails", "page-numbers-grid");
+            }
+            catch { }
+        }
+    }
+
+    private async Task OnFileSelectedAsync(InputFileChangeEventArgs e)
+    {
+        errorMessage = null;
+        lastResult = null;
+        var file = e.File;
+
+        isLoadingFile = true;
+        loadingFileName = file.Name;
+        StateHasChanged();
+        await Task.Yield();
+
+        try
+        {
+            using var ms = new MemoryStream();
+            using var stream = file.OpenReadStream(maxAllowedSize: 500 * 1024 * 1024);
+            await stream.CopyToAsync(ms);
+            var data = ms.ToArray();
+
+            int pages = await Task.Run(() => PdfEngine.GetPageCount(data));
+            if (pages <= 0)
+            {
+                errorMessage = "Could not read pages from the selected PDF file.";
+                return;
+            }
+
+            selectedFile = new DocumentItem
+            {
+                FileName = file.Name,
+                ContentType = file.ContentType,
+                Size = file.Size,
+                Data = data,
+                PageCount = pages
+            };
+
+            options.FromPage = 1;
+            toPageValue = pages;
+            options.ToPage = pages;
+            currentGridPage = 1;
+            needsPreviewInit = true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading {file.Name}: {ex.Message}";
+        }
+        finally
+        {
+            isLoadingFile = false;
+        }
+    }
+
+    private string? GetLivePreviewLabel(int pageNum)
+    {
+        if (selectedFile == null) return null;
+        int from = Math.Clamp(options.FromPage, 1, selectedFile.PageCount);
+        int to = Math.Clamp(toPageValue, 1, selectedFile.PageCount);
+        if (pageNum < from || pageNum > to) return null;
+        if (options.FirstPageIsCover && pageNum == 1) return null;
+
+        int offset = pageNum - from;
+        if (options.FirstPageIsCover && from == 1) offset--;
+        int displayNum = options.FirstNumber + Math.Max(0, offset);
+
+        return options.FormatLabel(displayNum, selectedFile.PageCount, Loc.IsRtl);
+    }
+
+    private string GetOverlayStyle(PageNumberPosition pos)
+    {
+        (string vMarginPx, string hMarginPx) = options.Margin switch
+        {
+            PageNumberMargin.Small => ("3px", "5px"),
+            PageNumberMargin.Big => ("10px", "14px"),
+            _ => ("5px", "8px")
+        };
+
+        string vPos = pos is PageNumberPosition.TopLeft or PageNumberPosition.TopCenter or PageNumberPosition.TopRight
+            ? $"top: {vMarginPx};"
+            : $"bottom: {vMarginPx};";
+
+        string hPos = pos switch
+        {
+            PageNumberPosition.TopLeft or PageNumberPosition.BottomLeft => $"left: {hMarginPx};",
+            PageNumberPosition.TopRight or PageNumberPosition.BottomRight => $"right: {hMarginPx};",
+            _ => "left: 50%; transform: translateX(-50%);"
+        };
+
+        double previewPx = Math.Clamp(options.FontSize * 0.72, 8.0, 18.0);
+        double opacity = Math.Clamp(options.OpacityPercent / 100.0, 0.2, 1.0);
+        string fw = options.IsBold ? "700" : "500";
+        string fs = options.IsItalic ? "italic" : "normal";
+        string td = options.IsUnderline ? "underline" : "none";
+
+        return $"position: absolute; {vPos} {hPos} pointer-events: none; white-space: nowrap; " +
+               $"font-family: '{options.FontFamily}', sans-serif; font-size: {previewPx:F1}px; font-weight: {fw}; font-style: {fs}; text-decoration: {td}; " +
+               $"color: {options.TextColorHex}; opacity: {opacity.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}; " +
+               $"background: rgba(255,255,255,0.72); padding: 1px 5px; border-radius: 3px; line-height: 1.2;";
+    }
+
+    private Task GoToGridPageAsync(int gridPage)
+    {
+        currentGridPage = Math.Clamp(gridPage, 1, TotalGridPages);
+        needsPreviewSync = true;
+        return Task.CompletedTask;
+    }
+
+    private async Task ExecuteAddPageNumbersAsync()
+    {
+        if (selectedFile == null) return;
+
+        errorMessage = null;
+        isProcessing = true;
+        convertProgressPercent = 5;
+        convertStatusText = Loc["StageNumberingPages"];
+        options.ToPage = toPageValue;
+        StateHasChanged();
+        await Task.Yield();
+
+        try
+        {
+            var progress = new Progress<(int Current, int Total)>(p =>
+            {
+                _ = InvokeAsync(() =>
+                {
+                    if (!isProcessing) return;
+                    convertProgressPercent = p.Total > 0 ? Math.Clamp((int)Math.Round((p.Current / (double)p.Total) * 95.0), 5, 95) : 50;
+                    convertStatusText = $"{Loc["StageNumberingPages"]} ({p.Current}/{p.Total})";
+                    StateHasChanged();
+                });
+            });
+
+            lastResult = await PdfEngine.AddPageNumbersAsync(selectedFile, options, Loc.IsRtl, progress);
+            if (lastResult.Success)
+            {
+                convertProgressPercent = 100;
+                StateHasChanged();
+                await DownloadResultAsync(lastResult);
+            }
+            else
+            {
+                errorMessage = lastResult.ErrorMessage;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isProcessing = false;
+            convertProgressPercent = 0;
+            convertStatusText = string.Empty;
+        }
+    }
+
+    private async Task ResetFileAsync()
+    {
+        selectedFile = null;
+        lastResult = null;
+        errorMessage = null;
+        try { await JS.InvokeVoidAsync("mnshor.disposePdfPreview"); } catch { }
+    }
+
+    private async Task DownloadAgainAsync()
+    {
+        if (lastResult != null && lastResult.Success)
+        {
+            await DownloadResultAsync(lastResult);
+        }
+    }
+
+    private async Task DownloadResultAsync(ExecutionResult result)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("mnshor.downloadFileFromByteArray", result.OutputFileName, result.ContentType, result.OutputData);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Loc.OnChange -= StateHasChanged;
+        try { await JS.InvokeVoidAsync("mnshor.disposePdfPreview"); } catch { }
+    }
+}
