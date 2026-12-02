@@ -23,4 +23,12 @@ public interface IPdfEngine
         PdfPageNumberOptions options,
         bool preferArabicPreset = false,
         IProgress<(int Current, int Total)>? progress = null);
+    Task<(ExecutionResult Result, PdfCompressionReport Report)> CompressPdfAsync(
+        DocumentItem document,
+        PdfCompressionOptions options,
+        IProgress<(int Current, int Total, string Stage)>? progress = null);
+    Task<(ExecutionResult Result, PdfCompressionReport Report)> CompressPdfsBatchAsync(
+        IReadOnlyList<DocumentItem> documents,
+        PdfCompressionOptions options,
+        IProgress<(int Current, int Total, string Stage)>? progress = null);
 }

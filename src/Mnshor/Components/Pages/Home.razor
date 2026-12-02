@@ -6,11 +6,8 @@
 <PageTitle>@Loc["AppName"] - @Loc["AppTagline"]</PageTitle>
 
 <section class="hero-section">
-    <div class="hero-logo-badge">
-        <MnshorLogo Size="72" Animated="true" />
-    </div>
-    <h1 class="hero-title">@Loc["AppName"]</h1>
-    <p class="hero-subtitle">@Loc["AppTagline"]</p>
+    <h1 class="hero-title">@Loc["HomeHeroTitle"]</h1>
+    <p class="hero-subtitle">@Loc["HomeHeroSubtitle"]</p>
 </section>
 
 <div class="tools-grid">
@@ -295,6 +292,27 @@
         <p class="tool-desc">@Loc["PageNumbersDesc"]</p>
         <div class="tool-cta" style="color: #0D9488;">
             <span>@Loc["StartPageNumbers"]</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+            </svg>
+        </div>
+    </a>
+
+    <!-- Tool 15: Compress PDF -->
+    <a href="/compress" class="tool-card">
+        <div class="tool-icon-wrapper" style="color: #059669; background: #ECFDF5;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 14 10 14 10 20"></polyline>
+                <polyline points="20 10 14 10 14 4"></polyline>
+                <line x1="14" y1="10" x2="21" y2="3"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+            </svg>
+        </div>
+        <h2 class="tool-title">@Loc["CompressPdfTitle"]</h2>
+        <p class="tool-desc">@Loc["CompressPdfDesc"]</p>
+        <div class="tool-cta" style="color: #059669;">
+            <span>@Loc["StartCompressPdf"]</span>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
                 <line x1="5" y1="12" x2="19" y2="12"></line>
                 <polyline points="12 5 19 12 12 19"></polyline>

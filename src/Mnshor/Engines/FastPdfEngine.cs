@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using Mnshor.Models;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
+using PdfSharp.Pdf.Advanced;
 using PdfSharp.Pdf.IO;
 using SkiaSharp;
 using SkiaSharp.HarfBuzz;
@@ -1485,5 +1487,610 @@ public class FastPdfEngine : IPdfEngine
             return (null, 0, 0);
 
         return (encoded.ToArray(), bmpW / dpiScale, bmpH / dpiScale);
+    }
+
+    // =========================================================================
+    // Compress PDF (Pure-.NET, In-Memory, Quality-Preserving)
+    // =========================================================================
+
+    public async Task<(ExecutionResult Result, PdfCompressionReport Report)> CompressPdfAsync(
+        DocumentItem document,
+        PdfCompressionOptions options,
+        IProgress<(int Current, int Total, string Stage)>? progress = null)
+    {
+        var emptyReport = new PdfCompressionReport();
+        if (document == null || document.Data == null || document.Data.Length == 0)
+        {
+            return (ExecutionResult.Fail("Invalid or empty PDF document."), emptyReport);
+        }
+
+        options ??= new PdfCompressionOptions();
+        var sw = Stopwatch.StartNew();
+
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var (outBytes, stats) = CompressSinglePdfCore(document, options, progress);
+                sw.Stop();
+
+                var report = new PdfCompressionReport
+                {
+                    OriginalBytes = stats.OriginalBytes,
+                    CompressedBytes = stats.CompressedBytes,
+                    TotalImagesFound = stats.TotalImagesFound,
+                    ImagesOptimized = stats.ImagesOptimized,
+                    ImagesSkipped = stats.ImagesSkipped,
+                    WasAlreadyOptimized = stats.WasAlreadyOptimized,
+                    FileReports = new List<PdfFileCompressionStats> { stats }
+                };
+
+                string baseName = Path.GetFileNameWithoutExtension(
+                    string.IsNullOrWhiteSpace(document.FileName) ? "Document.pdf" : document.FileName);
+                string fileName = $"{baseName}_compressed_{DateTime.Now:yyyyMMdd_HHmmss}.pdf";
+                string summary = stats.WasAlreadyOptimized
+                    ? $"Already optimized ({FormatBytesShort(stats.OriginalBytes)}) — {stats.PageCount} page(s) in {sw.ElapsedMilliseconds} ms"
+                    : $"Compressed {FormatBytesShort(stats.OriginalBytes)} → {FormatBytesShort(stats.CompressedBytes)} (-{stats.SavingsPercent:F1}%, {stats.ImagesOptimized} image(s) optimized) in {sw.ElapsedMilliseconds} ms";
+
+                return (ExecutionResult.Ok(outBytes, fileName, summary, sw.ElapsedMilliseconds, "application/pdf"), report);
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                return (ExecutionResult.Fail($"Compress PDF error: {ex.Message}", sw.ElapsedMilliseconds), emptyReport);
+            }
+        });
+    }
+
+    public async Task<(ExecutionResult Result, PdfCompressionReport Report)> CompressPdfsBatchAsync(
+        IReadOnlyList<DocumentItem> documents,
+        PdfCompressionOptions options,
+        IProgress<(int Current, int Total, string Stage)>? progress = null)
+    {
+        var emptyReport = new PdfCompressionReport();
+        if (documents == null || documents.Count == 0)
+        {
+            return (ExecutionResult.Fail("No PDF documents provided for compression."), emptyReport);
+        }
+
+        if (documents.Count == 1)
+        {
+            return await CompressPdfAsync(documents[0], options, progress);
+        }
+
+        options ??= new PdfCompressionOptions();
+        var sw = Stopwatch.StartNew();
+
+        return await Task.Run(() =>
+        {
+            try
+            {
+                var report = new PdfCompressionReport();
+                var usedEntryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                using var zipMs = new MemoryStream();
+                using (var archive = new ZipArchive(zipMs, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    for (int i = 0; i < documents.Count; i++)
+                    {
+                        var docItem = documents[i];
+                        progress?.Report((i, documents.Count, docItem.FileName));
+
+                        var (outBytes, stats) = CompressSinglePdfCore(docItem, options, null);
+
+                        report.OriginalBytes += stats.OriginalBytes;
+                        report.CompressedBytes += stats.CompressedBytes;
+                        report.TotalImagesFound += stats.TotalImagesFound;
+                        report.ImagesOptimized += stats.ImagesOptimized;
+                        report.ImagesSkipped += stats.ImagesSkipped;
+                        report.FileReports.Add(stats);
+
+                        string baseName = Path.GetFileNameWithoutExtension(
+                            string.IsNullOrWhiteSpace(docItem.FileName) ? $"Document_{i + 1}" : docItem.FileName);
+                        string entryName = $"{baseName}_compressed.pdf";
+                        int dup = 2;
+                        while (!usedEntryNames.Add(entryName))
+                        {
+                            entryName = $"{baseName}_compressed_{dup++}.pdf";
+                        }
+
+                        var entry = archive.CreateEntry(entryName, CompressionLevel.Fastest);
+                        using var entryStream = entry.Open();
+                        entryStream.Write(outBytes, 0, outBytes.Length);
+
+                        progress?.Report((i + 1, documents.Count, docItem.FileName));
+                    }
+                }
+
+                report.WasAlreadyOptimized = report.SavedBytes == 0;
+                sw.Stop();
+
+                string zipName = $"Mnshor_Compressed_{documents.Count}files_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
+                string summary = report.WasAlreadyOptimized
+                    ? $"All {documents.Count} PDF(s) already optimized ({FormatBytesShort(report.OriginalBytes)}) in {sw.ElapsedMilliseconds} ms"
+                    : $"Compressed {documents.Count} PDF(s): {FormatBytesShort(report.OriginalBytes)} → {FormatBytesShort(report.CompressedBytes)} (-{report.SavingsPercent:F1}%) in {sw.ElapsedMilliseconds} ms";
+
+                return (ExecutionResult.Ok(zipMs.ToArray(), zipName, summary, sw.ElapsedMilliseconds, "application/zip"), report);
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                return (ExecutionResult.Fail($"Batch compress PDF error: {ex.Message}", sw.ElapsedMilliseconds), emptyReport);
+            }
+        });
+    }
+
+    private static (byte[] OutputBytes, PdfFileCompressionStats Stats) CompressSinglePdfCore(
+        DocumentItem document,
+        PdfCompressionOptions options,
+        IProgress<(int Current, int Total, string Stage)>? progress)
+    {
+        byte[] originalBytes = document.Data;
+        int jpegQuality = options.GetEffectiveJpegQuality();
+        int maxDim = options.GetEffectiveMaxImageDimension();
+
+        using var inputMs = new MemoryStream(originalBytes, writable: false);
+        using var doc = PdfReader.Open(inputMs, PdfDocumentOpenMode.Modify);
+
+        doc.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
+        doc.Options.CompressContentStreams = true;
+        doc.Options.EnableCcittCompressionForBilevelImages = true;
+        doc.Options.NoCompression = false;
+
+        int pageCount = doc.PageCount;
+
+        // Pass 1: Collect unique /Image XObjects and count /SMask references
+        var imageDicts = new List<PdfDictionary>();
+        var visitedDicts = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
+        var smaskRefCounts = new Dictionary<PdfDictionary, int>(ReferenceEqualityComparer.Instance);
+
+        for (int p = 0; p < pageCount; p++)
+        {
+            var page = doc.Pages[p];
+            if (options.RemoveThumbnails && page.Elements.ContainsKey("/Thumb"))
+            {
+                page.Elements.Remove("/Thumb");
+            }
+
+            var resources = page.Elements.GetDictionary("/Resources");
+            if (resources != null)
+            {
+                CollectCompressionImages(resources, visitedDicts, imageDicts, smaskRefCounts, depth: 0);
+            }
+        }
+
+        // Optional metadata & XMP stripping
+        if (options.RemoveMetadata)
+        {
+            doc.Info.Title = string.Empty;
+            doc.Info.Author = string.Empty;
+            doc.Info.Subject = string.Empty;
+            doc.Info.Keywords = string.Empty;
+            doc.Info.Creator = string.Empty;
+            if (doc.Internals.Catalog.Elements.ContainsKey("/Metadata"))
+            {
+                doc.Internals.Catalog.Elements.Remove("/Metadata");
+            }
+        }
+
+        // Pass 2: Optimize each embedded raster image with strict quality & size guards
+        int totalImages = imageDicts.Count;
+        int optimizedCount = 0;
+        int skippedCount = 0;
+
+        for (int i = 0; i < totalImages; i++)
+        {
+            progress?.Report((i + 1, Math.Max(1, totalImages), "images"));
+            try
+            {
+                bool optimized = TryOptimizePdfImageObject(
+                    imageDicts[i],
+                    smaskRefCounts,
+                    jpegQuality,
+                    maxDim,
+                    options.ConvertImagesToGrayscale);
+
+                if (optimized)
+                    optimizedCount++;
+                else
+                    skippedCount++;
+            }
+            catch
+            {
+                skippedCount++;
+            }
+        }
+
+        using var outMs = new MemoryStream();
+        doc.Save(outMs, false);
+        byte[] compressedBytes = outMs.ToArray();
+
+        // Final "Never-Make-Output-Larger" safety guard
+        bool alreadyOptimized = compressedBytes.Length >= originalBytes.Length;
+        byte[] finalBytes = alreadyOptimized ? originalBytes : compressedBytes;
+
+        var stats = new PdfFileCompressionStats
+        {
+            FileName = document.FileName,
+            PageCount = pageCount,
+            OriginalBytes = originalBytes.Length,
+            CompressedBytes = finalBytes.Length,
+            TotalImagesFound = totalImages,
+            ImagesOptimized = alreadyOptimized ? 0 : optimizedCount,
+            ImagesSkipped = alreadyOptimized ? totalImages : skippedCount,
+            WasAlreadyOptimized = alreadyOptimized
+        };
+
+        return (finalBytes, stats);
+    }
+
+    private static void CollectCompressionImages(
+        PdfDictionary resources,
+        HashSet<PdfDictionary> visited,
+        List<PdfDictionary> images,
+        Dictionary<PdfDictionary, int> smaskRefCounts,
+        int depth)
+    {
+        if (depth > 6) return;
+
+        var xObjects = resources.Elements.GetDictionary("/XObject");
+        if (xObjects == null) return;
+
+        foreach (var key in xObjects.Elements.Keys)
+        {
+            var dict = ResolvePdfDictionary(xObjects.Elements[key]);
+            if (dict == null || !visited.Add(dict)) continue;
+
+            string subtype = dict.Elements.GetName("/Subtype");
+            if (string.Equals(subtype, "/Form", StringComparison.Ordinal))
+            {
+                var formRes = dict.Elements.GetDictionary("/Resources");
+                if (formRes != null)
+                {
+                    CollectCompressionImages(formRes, visited, images, smaskRefCounts, depth + 1);
+                }
+                continue;
+            }
+
+            if (!string.Equals(subtype, "/Image", StringComparison.Ordinal))
+                continue;
+
+            images.Add(dict);
+
+            var smask = ResolvePdfDictionary(dict.Elements["/SMask"]);
+            if (smask != null)
+            {
+                smaskRefCounts[smask] = smaskRefCounts.TryGetValue(smask, out int c) ? c + 1 : 1;
+            }
+        }
+    }
+
+    private static bool TryOptimizePdfImageObject(
+        PdfDictionary imgDict,
+        Dictionary<PdfDictionary, int> smaskRefCounts,
+        int jpegQuality,
+        int maxDim,
+        bool convertToGrayscale)
+    {
+        if (imgDict.Stream?.Value == null || imgDict.Stream.Value.Length == 0)
+            return false;
+
+        // Skip 1-bit stencil masks and explicit color-key masks
+        if (imgDict.Elements.GetBoolean("/ImageMask") || imgDict.Elements.ContainsKey("/Mask"))
+            return false;
+
+        int width = imgDict.Elements.GetInteger("/Width");
+        int height = imgDict.Elements.GetInteger("/Height");
+        if (width < 32 || height < 32)
+            return false;
+
+        string filter = GetPdfPrimaryFilterName(imgDict);
+        string colorSpace = GetPdfColorSpaceName(imgDict);
+
+        // Skip indexed/palette or exotic color spaces we cannot safely re-encode
+        if (string.Equals(colorSpace, "/Indexed", StringComparison.Ordinal))
+            return false;
+
+        var smaskDict = ResolvePdfDictionary(imgDict.Elements["/SMask"]);
+        byte[]? origSmaskRaw = null;
+        int origSmaskCompressedLen = 0;
+        bool canResizeSmask = false;
+
+        if (smaskDict != null)
+        {
+            int mw = smaskDict.Elements.GetInteger("/Width");
+            int mh = smaskDict.Elements.GetInteger("/Height");
+            int mbpc = smaskDict.Elements.GetInteger("/BitsPerComponent");
+            if (smaskDict.Stream?.Value != null && mw == width && mh == height && mbpc == 8)
+            {
+                origSmaskCompressedLen = smaskDict.Stream.Value.Length;
+                var smaskParms = ResolvePdfDictionary(smaskDict.Elements["/DecodeParms"]);
+                bool smaskHasPredictor = smaskParms != null && smaskParms.Elements.GetInteger("/Predictor") > 1;
+                bool isExclusiveSmask = smaskRefCounts.TryGetValue(smaskDict, out int rc) && rc == 1;
+                if (isExclusiveSmask && !smaskHasPredictor)
+                {
+                    try
+                    {
+                        byte[] rawAlpha = smaskDict.Stream.UnfilteredValue;
+                        if (rawAlpha != null && rawAlpha.Length == width * height)
+                        {
+                            origSmaskRaw = rawAlpha;
+                            canResizeSmask = true;
+                        }
+                    }
+                    catch
+                    {
+                        canResizeSmask = false;
+                    }
+                }
+            }
+        }
+
+        SKBitmap? decodedBmp = null;
+        bool wasGrayscale = string.Equals(colorSpace, "/DeviceGray", StringComparison.Ordinal);
+
+        try
+        {
+            if (string.Equals(filter, "/DCTDecode", StringComparison.Ordinal))
+            {
+                // Skip CMYK JPEGs to avoid Adobe inverted-CMYK color shifts
+                if (string.Equals(colorSpace, "/DeviceCMYK", StringComparison.Ordinal))
+                    return false;
+
+                decodedBmp = SKBitmap.Decode(imgDict.Stream.Value);
+            }
+            else if (string.Equals(filter, "/FlateDecode", StringComparison.Ordinal) || string.IsNullOrEmpty(filter))
+            {
+                int bpc = imgDict.Elements.GetInteger("/BitsPerComponent");
+                if (bpc != 8) return false;
+
+                // Skip Flate streams with TIFF/PNG predictors so scanlines are never misaligned
+                var decodeParms = ResolvePdfDictionary(imgDict.Elements["/DecodeParms"]);
+                if (decodeParms != null && decodeParms.Elements.GetInteger("/Predictor") > 1)
+                    return false;
+
+                byte[] raw = imgDict.Stream.UnfilteredValue;
+                if (raw == null || raw.Length == 0) return false;
+
+                decodedBmp = DecodePdfRawPixelsToBitmap(raw, width, height, colorSpace);
+            }
+            else
+            {
+                return false;
+            }
+
+            if (decodedBmp == null || decodedBmp.Width <= 0 || decodedBmp.Height <= 0)
+                return false;
+
+            int targetW = width;
+            int targetH = height;
+            bool shouldResize = maxDim > 0 && (width > maxDim || height > maxDim) && (smaskDict == null || canResizeSmask);
+            if (shouldResize)
+            {
+                double scale = Math.Min((double)maxDim / width, (double)maxDim / height);
+                targetW = Math.Max(32, (int)Math.Round(width * scale));
+                targetH = Math.Max(32, (int)Math.Round(height * scale));
+            }
+
+            bool outputGray = wasGrayscale || convertToGrayscale;
+            byte[] newJpegBytes = EncodeBitmapForPdfJpeg(decodedBmp, targetW, targetH, jpegQuality, outputGray);
+            if (newJpegBytes.Length == 0)
+                return false;
+
+            byte[]? newSmaskZlib = null;
+            if (smaskDict != null && (targetW != width || targetH != height))
+            {
+                if (origSmaskRaw == null) return false;
+                newSmaskZlib = ResizeAndCompressSMask(origSmaskRaw, width, height, targetW, targetH);
+                if (newSmaskZlib == null) return false;
+            }
+
+            long origTotal = imgDict.Stream.Value.Length + (newSmaskZlib != null ? origSmaskCompressedLen : 0);
+            long newTotal = newJpegBytes.Length + (newSmaskZlib?.Length ?? 0);
+
+            // Strict per-image guard: only replace if meaningfully smaller (>= 5% reduction)
+            // or if user explicitly requested grayscale conversion and size did not grow
+            bool meetsThreshold = newTotal < (long)(origTotal * 0.95)
+                || (convertToGrayscale && !wasGrayscale && newTotal <= origTotal);
+            if (!meetsThreshold)
+                return false;
+
+            // Replace image XObject stream in-place
+            imgDict.Elements["/Width"] = new PdfInteger(targetW);
+            imgDict.Elements["/Height"] = new PdfInteger(targetH);
+            imgDict.Elements["/BitsPerComponent"] = new PdfInteger(8);
+            imgDict.Elements["/ColorSpace"] = new PdfName(outputGray ? "/DeviceGray" : "/DeviceRGB");
+            imgDict.Elements["/Filter"] = new PdfName("/DCTDecode");
+            imgDict.Elements.Remove("/DecodeParms");
+            imgDict.Elements.Remove("/Decode");
+            imgDict.Elements["/Length"] = new PdfInteger(newJpegBytes.Length);
+            imgDict.Stream.Value = newJpegBytes;
+
+            if (smaskDict?.Stream != null && newSmaskZlib != null)
+            {
+                smaskDict.Elements["/Width"] = new PdfInteger(targetW);
+                smaskDict.Elements["/Height"] = new PdfInteger(targetH);
+                smaskDict.Elements["/BitsPerComponent"] = new PdfInteger(8);
+                smaskDict.Elements["/ColorSpace"] = new PdfName("/DeviceGray");
+                smaskDict.Elements["/Filter"] = new PdfName("/FlateDecode");
+                smaskDict.Elements.Remove("/DecodeParms");
+                smaskDict.Elements["/Length"] = new PdfInteger(newSmaskZlib.Length);
+                smaskDict.Stream.Value = newSmaskZlib;
+            }
+
+            return true;
+        }
+        finally
+        {
+            decodedBmp?.Dispose();
+        }
+    }
+
+    private static byte[] EncodeBitmapForPdfJpeg(SKBitmap src, int targetW, int targetH, int quality, bool grayscale)
+    {
+        var colorType = grayscale ? SKColorType.Gray8 : SKColorType.Rgba8888;
+        var info = new SKImageInfo(targetW, targetH, colorType, SKAlphaType.Opaque);
+        using var surface = SKSurface.Create(info);
+        if (surface == null) return Array.Empty<byte>();
+
+        surface.Canvas.Clear(SKColors.White);
+        using var srcImg = SKImage.FromBitmap(src);
+        var sampling = new SKSamplingOptions(SKCubicResampler.Mitchell);
+
+        using var paint = new SKPaint { IsAntialias = true };
+        if (grayscale)
+        {
+            paint.ColorFilter = SKColorFilter.CreateColorMatrix(new float[]
+            {
+                0.2126f, 0.7152f, 0.0722f, 0f, 0f,
+                0.2126f, 0.7152f, 0.0722f, 0f, 0f,
+                0.2126f, 0.7152f, 0.0722f, 0f, 0f,
+                0f,      0f,      0f,      1f, 0f
+            });
+        }
+
+        surface.Canvas.DrawImage(srcImg, new SKRect(0, 0, targetW, targetH), sampling, paint);
+
+        using var snap = surface.Snapshot();
+        using var encoded = snap.Encode(SKEncodedImageFormat.Jpeg, Math.Clamp(quality, 35, 95));
+        return encoded?.ToArray() ?? Array.Empty<byte>();
+    }
+
+    private static byte[]? ResizeAndCompressSMask(byte[] origAlpha, int origW, int origH, int targetW, int targetH)
+    {
+        using var srcBmp = new SKBitmap(new SKImageInfo(origW, origH, SKColorType.Gray8, SKAlphaType.Opaque));
+        Marshal.Copy(origAlpha, 0, srcBmp.GetPixels(), origW * origH);
+
+        using var surface = SKSurface.Create(new SKImageInfo(targetW, targetH, SKColorType.Gray8, SKAlphaType.Opaque));
+        if (surface == null) return null;
+
+        using var srcImg = SKImage.FromBitmap(srcBmp);
+        surface.Canvas.DrawImage(srcImg, new SKRect(0, 0, targetW, targetH), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+
+        using var dstBmp = new SKBitmap(new SKImageInfo(targetW, targetH, SKColorType.Gray8, SKAlphaType.Opaque));
+        if (!surface.ReadPixels(dstBmp.Info, dstBmp.GetPixels(), dstBmp.RowBytes, 0, 0))
+            return null;
+
+        int dstLen = targetW * targetH;
+        var rawDst = new byte[dstLen];
+        if (dstBmp.RowBytes == targetW)
+        {
+            Marshal.Copy(dstBmp.GetPixels(), rawDst, 0, dstLen);
+        }
+        else
+        {
+            IntPtr basePtr = dstBmp.GetPixels();
+            for (int y = 0; y < targetH; y++)
+            {
+                Marshal.Copy(IntPtr.Add(basePtr, y * dstBmp.RowBytes), rawDst, y * targetW, targetW);
+            }
+        }
+
+        using var ms = new MemoryStream();
+        using (var zlib = new ZLibStream(ms, CompressionLevel.SmallestSize, leaveOpen: true))
+        {
+            zlib.Write(rawDst, 0, rawDst.Length);
+        }
+        return ms.ToArray();
+    }
+
+    private static SKBitmap? DecodePdfRawPixelsToBitmap(byte[] raw, int width, int height, string colorSpace)
+    {
+        int pixelCount = width * height;
+        var pixels = new int[pixelCount];
+
+        if (string.Equals(colorSpace, "/DeviceRGB", StringComparison.Ordinal))
+        {
+            if (raw.Length < pixelCount * 3) return null;
+            for (int i = 0, p = 0; p < pixelCount; i += 3, p++)
+            {
+                pixels[p] = (255 << 24) | (raw[i + 2] << 16) | (raw[i + 1] << 8) | raw[i];
+            }
+        }
+        else if (string.Equals(colorSpace, "/DeviceGray", StringComparison.Ordinal))
+        {
+            if (raw.Length < pixelCount) return null;
+            for (int p = 0; p < pixelCount; p++)
+            {
+                byte v = raw[p];
+                pixels[p] = (255 << 24) | (v << 16) | (v << 8) | v;
+            }
+        }
+        else if (string.Equals(colorSpace, "/DeviceCMYK", StringComparison.Ordinal))
+        {
+            if (raw.Length < pixelCount * 4) return null;
+            for (int i = 0, p = 0; p < pixelCount; i += 4, p++)
+            {
+                float c = raw[i] / 255f;
+                float m = raw[i + 1] / 255f;
+                float y = raw[i + 2] / 255f;
+                float k = raw[i + 3] / 255f;
+                byte r = (byte)Math.Clamp((int)Math.Round(255f * (1f - c) * (1f - k)), 0, 255);
+                byte g = (byte)Math.Clamp((int)Math.Round(255f * (1f - m) * (1f - k)), 0, 255);
+                byte b = (byte)Math.Clamp((int)Math.Round(255f * (1f - y) * (1f - k)), 0, 255);
+                pixels[p] = (255 << 24) | (b << 16) | (g << 8) | r;
+            }
+        }
+        else
+        {
+            return null;
+        }
+
+        var bmp = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        Marshal.Copy(pixels, 0, bmp.GetPixels(), pixelCount);
+        return bmp;
+    }
+
+    private static PdfDictionary? ResolvePdfDictionary(PdfItem? item)
+    {
+        if (item is PdfReference pdfRef)
+            return pdfRef.Value as PdfDictionary;
+        return item as PdfDictionary;
+    }
+
+    private static string GetPdfPrimaryFilterName(PdfDictionary dict)
+    {
+        var filterItem = dict.Elements["/Filter"];
+        if (filterItem is PdfName name) return name.Value;
+        if (filterItem is PdfArray arr && arr.Elements.Count == 1 && arr.Elements[0] is PdfName first)
+            return first.Value;
+        if (filterItem is PdfArray)
+            return "/MultiFilter";
+        return string.Empty;
+    }
+
+    private static string GetPdfColorSpaceName(PdfDictionary dict)
+    {
+        var csItem = dict.Elements["/ColorSpace"];
+        if (csItem is PdfReference r) csItem = r.Value;
+        if (csItem is PdfName name) return name.Value;
+        if (csItem is PdfArray arr && arr.Elements.Count > 0)
+        {
+            var head = arr.Elements[0];
+            if (head is PdfName headName)
+            {
+                if (string.Equals(headName.Value, "/ICCBased", StringComparison.Ordinal) && arr.Elements.Count > 1)
+                {
+                    var iccDict = ResolvePdfDictionary(arr.Elements[1]);
+                    int n = iccDict?.Elements.GetInteger("/N") ?? 0;
+                    return n switch
+                    {
+                        1 => "/DeviceGray",
+                        3 => "/DeviceRGB",
+                        4 => "/DeviceCMYK",
+                        _ => headName.Value
+                    };
+                }
+                return headName.Value;
+            }
+        }
+        return "/DeviceRGB";
+    }
+
+    private static string FormatBytesShort(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        return $"{bytes / (1024.0 * 1024.0):F2} MB";
     }
 }
