@@ -1,0 +1,639 @@
+@page "/compress"
+@page "/compress-pdf"
+@rendermode InteractiveServer
+@inject LocalizationState Loc
+@inject IPdfEngine PdfEngine
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>@Loc["CompressPdfTitle"] - @Loc["AppName"]</PageTitle>
+
+<a href="/" class="back-link">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+    </svg>
+    <span>@Loc["BackToTools"]</span>
+</a>
+
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h1 class="panel-title">@Loc["CompressPdfTitle"]</h1>
+            <p class="panel-desc">@Loc["CompressPdfDesc"]</p>
+        </div>
+    </div>
+
+    @if (isLoadingFiles)
+    {
+        <div class="mnshor-loading-card">
+            <div class="mnshor-spinner"></div>
+            <div style="font-weight: 700; font-size: 1rem; color: var(--text-primary);">@loadingFileName</div>
+            <div style="font-size: 0.88rem; color: var(--text-secondary);">@Loc["LoadingPdfFile"]</div>
+        </div>
+    }
+
+    @* Keep InputFile permanently mounted so multi-file reads never lose _blazorFilesById *@
+    <label class="smart-dropzone" style="@(selectedFiles.Count > 0 || isLoadingFiles ? "display: none;" : "")">
+        <InputFile id="compress-pdf-input" class="dropzone-input-overlay" OnChange="OnFilesSelectedAsync" multiple accept=".pdf,application/pdf" />
+        <div class="dropzone-icon" style="color: #059669; background: #ECFDF5;">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 14 10 14 10 20"></polyline>
+                <polyline points="20 10 14 10 14 4"></polyline>
+                <line x1="14" y1="10" x2="21" y2="3"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+            </svg>
+        </div>
+        <div class="dropzone-text">@Loc["SelectPdfForCompressPrompt"]</div>
+        <div class="dropzone-subtext">@Loc["SupportedPdfFormat"]</div>
+    </label>
+
+    @if (!isLoadingFiles && selectedFiles.Count > 0)
+    {
+        <div class="excel-md-workspace">
+            <!-- Left Main Stage: Uploaded PDFs & Before/After Savings -->
+            <div class="watermark-main-stage" style="display: flex; flex-direction: column; gap: 1rem;">
+                <!-- Summary Action Bar -->
+                <div class="file-item" style="margin-bottom: 0;">
+                    <div class="file-info">
+                        <div class="file-icon" style="color: #059669; background: #ECFDF5;">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="4 14 10 14 10 20"></polyline>
+                                <polyline points="20 10 14 10 14 4"></polyline>
+                                <line x1="14" y1="10" x2="21" y2="3"></line>
+                                <line x1="3" y1="21" x2="10" y2="14"></line>
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="file-name">@selectedFiles.Count @(selectedFiles.Count == 1 ? "PDF" : "PDFs")</div>
+                            <div class="file-meta-badges">
+                                <span class="file-badge">@FormatFileSize(TotalOriginalBytes)</span>
+                                <span class="file-badge badge-accent">@TotalPageCount @Loc["PagesLabel"]</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                        <label for="compress-pdf-input" class="btn-lang" style="cursor: pointer; margin: 0;">
+                            <span>@Loc["AddMorePdfsBtn"]</span>
+                        </label>
+                        <button type="button" class="btn-lang" @onclick="ClearAllFiles" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-surface);">
+                            <span>@Loc["ClearAll"]</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- File Queue List -->
+                <div style="display: flex; flex-direction: column; gap: 0.6rem;">
+                    @for (int i = 0; i < selectedFiles.Count; i++)
+                    {
+                        var file = selectedFiles[i];
+                        var idx = i;
+                        var fileStat = lastReport?.FileReports.ElementAtOrDefault(idx);
+
+                        <div class="file-item" style="margin-bottom: 0;">
+                            <div class="file-info" style="min-width: 0;">
+                                <div class="file-icon" style="color: #DC2626; background: #FEF2F2;">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                        <polyline points="14 2 14 8 20 8"></polyline>
+                                    </svg>
+                                </div>
+                                <div style="min-width: 0;">
+                                    <div class="file-name" title="@file.FileName" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 380px;">@file.FileName</div>
+                                    <div class="file-meta-badges">
+                                        <span class="file-badge">@file.PageCount @Loc["PagesLabel"]</span>
+                                        <span class="file-badge">@FormatFileSize(file.Size)</span>
+                                        @if (fileStat != null)
+                                        {
+                                            <span class="file-badge" style="color: @(fileStat.WasAlreadyOptimized ? "var(--text-secondary)" : "#047857"); background: @(fileStat.WasAlreadyOptimized ? "var(--bg-page)" : "#ECFDF5"); border-color: @(fileStat.WasAlreadyOptimized ? "var(--border-subtle)" : "#A7F3D0"); font-weight: 700;">
+                                                → @FormatFileSize(fileStat.CompressedBytes)
+                                                @if (!fileStat.WasAlreadyOptimized)
+                                                {
+                                                    <span> (-@fileStat.SavingsPercent.ToString("F1")%)</span>
+                                                }
+                                            </span>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button type="button" class="btn-lang" title="@Loc["RemoveFile"]" @onclick="() => RemoveFile(idx)" style="padding: 0.35rem 0.65rem; color: var(--danger); border-color: var(--danger-border); background: var(--danger-surface);">
+                                <span>@Loc["Remove"]</span>
+                            </button>
+                        </div>
+                    }
+                </div>
+
+                @* Before vs. After Compression Savings Card *@
+                @if (lastResult != null && lastResult.Success && lastReport != null)
+                {
+                    <div class="telemetry-card" style="margin-top: 0.25rem; border-color: #6EE7B7;">
+                        <div class="telemetry-header">
+                            <span style="display: flex; align-items: center; gap: 0.45rem;">
+                                <span>✓ @(lastReport.WasAlreadyOptimized ? Loc["CompressAlreadyOptimized"] : Loc["CompressPdfSuccess"])</span>
+                            </span>
+                            <span class="telemetry-speed">⚡ @lastResult.ElapsedMilliseconds @Loc["Milliseconds"]</span>
+                        </div>
+
+                        <div class="compress-metrics-grid">
+                            <div class="compress-metric-box">
+                                <span class="compress-metric-label">@Loc["OriginalSizeLabel"]</span>
+                                <span class="compress-metric-value">@FormatFileSize(lastReport.OriginalBytes)</span>
+                            </div>
+                            <div class="compress-metric-box" style="border-color: #6EE7B7;">
+                                <span class="compress-metric-label">@Loc["CompressedSizeLabel"]</span>
+                                <span class="compress-metric-value" style="color: #059669;">@FormatFileSize(lastReport.CompressedBytes)</span>
+                            </div>
+                            <div class="compress-metric-box">
+                                <span class="compress-metric-label">@Loc["SpaceSavedLabel"]</span>
+                                <span class="compress-metric-value" style="color: @(lastReport.SavedBytes > 0 ? "#059669" : "var(--text-secondary)");">
+                                    @(lastReport.SavedBytes > 0 ? $"-{lastReport.SavingsPercent:F1}% ({FormatFileSize(lastReport.SavedBytes)})" : "0%")
+                                </span>
+                            </div>
+                            <div class="compress-metric-box">
+                                <span class="compress-metric-label">@Loc["ImagesOptimizedLabel"]</span>
+                                <span class="compress-metric-value">@lastReport.ImagesOptimized / @lastReport.TotalImagesFound</span>
+                            </div>
+                        </div>
+
+                        @{
+                            double remainPct = lastReport.OriginalBytes > 0
+                                ? Math.Clamp(lastReport.CompressedBytes * 100.0 / lastReport.OriginalBytes, 3.0, 100.0)
+                                : 100.0;
+                        }
+                        <div class="compress-ratio-track">
+                            <div class="compress-ratio-fill" style="width: @(remainPct.ToString("F1", System.Globalization.CultureInfo.InvariantCulture))%;"></div>
+                        </div>
+
+                        <div class="telemetry-note" style="display: flex; flex-direction: column; gap: 0.2rem;">
+                            <span>✓ @Loc["VectorTextPreservedNote"]</span>
+                            <span>@Loc["ZeroDiskIoNotice"]</span>
+                        </div>
+
+                        <div style="margin-top: 0.25rem;">
+                            <button type="button" class="btn-primary-action" style="padding: 0.65rem 1.5rem; font-size: 0.92rem; width: auto; background: linear-gradient(135deg, #059669, #047857);" @onclick="DownloadAgainAsync">
+                                <span>@Loc["DownloadResult"] (@lastResult.OutputFileName)</span>
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <!-- Right Sidebar: Compression Quality Presets & Options -->
+            <aside class="watermark-sidebar compress-controls-themed">
+                <div class="watermark-sidebar-header">
+                    @Loc["CompressionLevelLabel"]
+                </div>
+
+                <div class="watermark-sidebar-body">
+                    <div class="wm-section" style="gap: 0.55rem;">
+                        <button type="button"
+                                class="compress-preset-btn @(options.Level == PdfCompressionLevel.HighQuality ? "active" : "")"
+                                @onclick="() => SelectPreset(PdfCompressionLevel.HighQuality)">
+                            <div class="compress-preset-head">
+                                <span>@Loc["CompressHighQualityTitle"]</span>
+                                <span class="compress-preset-pill">Q86 • 2200px</span>
+                            </div>
+                            <div class="compress-preset-sub">@Loc["CompressHighQualityDesc"]</div>
+                        </button>
+
+                        <button type="button"
+                                class="compress-preset-btn @(options.Level == PdfCompressionLevel.Recommended ? "active" : "")"
+                                @onclick="() => SelectPreset(PdfCompressionLevel.Recommended)">
+                            <div class="compress-preset-head">
+                                <span>@Loc["CompressRecommendedTitle"]</span>
+                                <span class="compress-preset-pill compress-preset-pill-rec">★ Q72 • 1600px</span>
+                            </div>
+                            <div class="compress-preset-sub">@Loc["CompressRecommendedDesc"]</div>
+                        </button>
+
+                        <button type="button"
+                                class="compress-preset-btn @(options.Level == PdfCompressionLevel.Extreme ? "active" : "")"
+                                @onclick="() => SelectPreset(PdfCompressionLevel.Extreme)">
+                            <div class="compress-preset-head">
+                                <span>@Loc["CompressExtremeTitle"]</span>
+                                <span class="compress-preset-pill">Q52 • 1100px</span>
+                            </div>
+                            <div class="compress-preset-sub">@Loc["CompressExtremeDesc"]</div>
+                        </button>
+
+                        <button type="button"
+                                class="compress-preset-btn @(options.Level == PdfCompressionLevel.Custom ? "active" : "")"
+                                @onclick="() => SelectPreset(PdfCompressionLevel.Custom)">
+                            <div class="compress-preset-head">
+                                <span>@Loc["CompressCustomTitle"]</span>
+                                <span class="compress-preset-pill">Q@(options.CustomJpegQuality)</span>
+                            </div>
+                            <div class="compress-preset-sub">@Loc["CompressCustomDesc"]</div>
+                        </button>
+                    </div>
+
+                    @if (options.Level == PdfCompressionLevel.Custom)
+                    {
+                        <div class="wm-section" style="padding: 0.9rem; border-radius: 10px; background: var(--bg-page); border: 1px solid var(--border-subtle); gap: 0.55rem;">
+                            <div style="display: flex; align-items: center; justify-content: space-between;">
+                                <label class="wm-label" style="margin-bottom: 0;">@Loc["ImageQualityLabel"]</label>
+                                <span class="compress-preset-pill">@options.CustomJpegQuality%</span>
+                            </div>
+                            <input type="range" min="35" max="95" step="1" @bind="options.CustomJpegQuality" @bind:event="oninput" style="width: 100%;" />
+
+                            <label class="wm-label" style="margin-top: 0.35rem;">@Loc["MaxResolutionLabel"]</label>
+                            <select class="compact-input" style="width: 100%; padding: 0.45rem 0.6rem;" @bind="options.CustomMaxImageDimension">
+                                <option value="0">@Loc["ResKeepOriginal"]</option>
+                                <option value="2200">@Loc["ResHigh"]</option>
+                                <option value="1600">@Loc["ResBalanced"]</option>
+                                <option value="1100">@Loc["ResWeb"]</option>
+                                <option value="800">@Loc["ResCompact"]</option>
+                            </select>
+                        </div>
+                    }
+
+                    <div class="wm-section" style="gap: 0.55rem;">
+                        <label class="wm-label">@Loc["OptimizationOptionsLabel"]</label>
+                        <label class="mosaic-toggle-card @(options.RemoveThumbnails ? "active" : "")">
+                            <input type="checkbox" @bind="options.RemoveThumbnails" />
+                            <span style="font-size: 0.82rem; font-weight: 600;">@Loc["RemoveThumbnailsToggle"]</span>
+                        </label>
+                        <label class="mosaic-toggle-card @(options.ConvertImagesToGrayscale ? "active" : "")">
+                            <input type="checkbox" @bind="options.ConvertImagesToGrayscale" />
+                            <span style="font-size: 0.82rem; font-weight: 600;">@Loc["ConvertGrayscaleToggle"]</span>
+                        </label>
+                        <label class="mosaic-toggle-card @(options.RemoveMetadata ? "active" : "")">
+                            <input type="checkbox" @bind="options.RemoveMetadata" />
+                            <span style="font-size: 0.82rem; font-weight: 600;">@Loc["StripMetadataToggle"]</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="watermark-sidebar-footer">
+                    <button type="button"
+                            class="btn-primary-action"
+                            style="width: 100%; background: linear-gradient(135deg, #059669, #047857);"
+                            disabled="@isProcessing"
+                            @onclick="ExecuteCompressAsync">
+                        @if (isProcessing)
+                        {
+                            <span>@Loc["Processing"]</span>
+                        }
+                        else if (lastResult != null && lastResult.Success)
+                        {
+                            <span>@Loc["RecompressPdfBtn"]</span>
+                        }
+                        else
+                        {
+                            <span>@Loc["CompressPdfBtn"] @(selectedFiles.Count > 1 ? $"({selectedFiles.Count} → ZIP)" : "")</span>
+                        }
+                    </button>
+
+                    @if (isProcessing)
+                    {
+                        <div class="mnshor-progress-wrap" style="margin-top: 0.75rem;">
+                            <div class="mnshor-progress-header">
+                                <span>@progressStatusText</span>
+                                <span>@progressPercent%</span>
+                            </div>
+                            <div class="mnshor-progress-track">
+                                <div class="mnshor-progress-fill" style="width: @(progressPercent)%;"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </aside>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div style="margin-top: 1.25rem; padding: 0.85rem 1.25rem; background: var(--danger-surface); border: 1px solid var(--danger-border); border-radius: 8px; color: var(--danger); font-size: 0.9rem;">
+            @errorMessage
+        </div>
+    }
+</div>
+
+<style>
+    .compress-controls-themed {
+        accent-color: #059669;
+        color-scheme: light dark;
+    }
+
+    @@supports not (accent-color: #059669) {
+        .compress-controls-themed input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+        }
+
+        .compress-controls-themed input[type="range"]::-webkit-slider-runnable-track {
+            height: 6px;
+            background: var(--border-subtle);
+            border-radius: 999px;
+        }
+
+        .compress-controls-themed input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #059669;
+            margin-top: -5px;
+            cursor: pointer;
+        }
+    }
+
+    .compress-preset-btn {
+        width: 100%;
+        text-align: start;
+        padding: 0.72rem 0.85rem;
+        border-radius: 10px;
+        border: 1.5px solid var(--border-subtle);
+        background: var(--bg-page);
+        cursor: pointer;
+        transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .compress-preset-btn:hover {
+        border-color: #10B981;
+    }
+
+    .compress-preset-btn.active {
+        border-color: #059669;
+        background: rgba(5, 150, 105, 0.08);
+    }
+
+    .compress-preset-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        font-weight: 700;
+        font-size: 0.86rem;
+        color: var(--text-primary);
+    }
+
+    .compress-preset-pill {
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 0.12rem 0.45rem;
+        border-radius: 6px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-secondary);
+        white-space: nowrap;
+    }
+
+    .compress-preset-pill-rec {
+        background: #ECFDF5;
+        border-color: #6EE7B7;
+        color: #047857;
+    }
+
+    .compress-preset-sub {
+        font-size: 0.77rem;
+        color: var(--text-secondary);
+        margin-top: 0.22rem;
+        line-height: 1.35;
+    }
+
+    .compress-metrics-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.65rem;
+        margin: 0.35rem 0;
+    }
+
+    .compress-metric-box {
+        display: flex;
+        flex-direction: column;
+        gap: 0.18rem;
+        padding: 0.7rem 0.85rem;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+    }
+
+    .compress-metric-label {
+        font-size: 0.75rem;
+        color: var(--text-secondary);
+        font-weight: 600;
+    }
+
+    .compress-metric-value {
+        font-size: 1rem;
+        font-weight: 800;
+        color: var(--text-primary);
+    }
+
+    .compress-ratio-track {
+        height: 9px;
+        border-radius: 999px;
+        background: #D1FAE5;
+        overflow: hidden;
+        margin: 0.2rem 0;
+    }
+
+    .compress-ratio-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #059669, #10B981);
+        transition: width 0.35s ease;
+    }
+</style>
+
+@code {
+    private readonly List<DocumentItem> selectedFiles = new();
+    private readonly PdfCompressionOptions options = new();
+
+    private bool isLoadingFiles = false;
+    private string loadingFileName = string.Empty;
+
+    private bool isProcessing = false;
+    private int progressPercent = 0;
+    private string progressStatusText = string.Empty;
+
+    private string? errorMessage;
+    private ExecutionResult? lastResult;
+    private PdfCompressionReport? lastReport;
+
+    private int TotalPageCount => selectedFiles.Sum(f => f.PageCount);
+    private long TotalOriginalBytes => selectedFiles.Sum(f => f.Size);
+
+    protected override void OnInitialized()
+    {
+        Loc.OnChange += StateHasChanged;
+    }
+
+    private async Task OnFilesSelectedAsync(InputFileChangeEventArgs e)
+    {
+        errorMessage = null;
+        var files = e.GetMultipleFiles(50);
+        if (files.Count == 0) return;
+
+        isLoadingFiles = true;
+        StateHasChanged();
+        await Task.Yield();
+
+        var newlyLoaded = new List<DocumentItem>();
+        try
+        {
+            foreach (var file in files)
+            {
+                loadingFileName = file.Name;
+                StateHasChanged();
+                await Task.Yield();
+
+                using var ms = new MemoryStream();
+                using var stream = file.OpenReadStream(maxAllowedSize: 500 * 1024 * 1024);
+                await stream.CopyToAsync(ms);
+                var data = ms.ToArray();
+
+                int pages = await Task.Run(() => PdfEngine.GetPageCount(data));
+                if (pages <= 0)
+                {
+                    errorMessage = $"Could not read pages from '{file.Name}'.";
+                    continue;
+                }
+
+                newlyLoaded.Add(new DocumentItem
+                {
+                    FileName = file.Name,
+                    ContentType = file.ContentType,
+                    Size = data.Length,
+                    Data = data,
+                    PageCount = pages
+                });
+            }
+
+            if (newlyLoaded.Count > 0)
+            {
+                selectedFiles.AddRange(newlyLoaded);
+                lastResult = null;
+                lastReport = null;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading file: {ex.Message}";
+        }
+        finally
+        {
+            isLoadingFiles = false;
+            loadingFileName = string.Empty;
+        }
+    }
+
+    private void SelectPreset(PdfCompressionLevel level)
+    {
+        options.Level = level;
+        if (level == PdfCompressionLevel.HighQuality)
+        {
+            options.RemoveThumbnails = false;
+        }
+        else if (level is PdfCompressionLevel.Recommended or PdfCompressionLevel.Extreme)
+        {
+            options.RemoveThumbnails = true;
+        }
+    }
+
+    private void RemoveFile(int index)
+    {
+        if (index >= 0 && index < selectedFiles.Count)
+        {
+            selectedFiles.RemoveAt(index);
+            lastResult = null;
+            lastReport = null;
+        }
+    }
+
+    private void ClearAllFiles()
+    {
+        selectedFiles.Clear();
+        lastResult = null;
+        lastReport = null;
+        errorMessage = null;
+    }
+
+    private async Task ExecuteCompressAsync()
+    {
+        if (selectedFiles.Count == 0) return;
+
+        errorMessage = null;
+        isProcessing = true;
+        progressPercent = 5;
+        progressStatusText = Loc["StageCompressingPdf"];
+        StateHasChanged();
+        await Task.Yield();
+
+        try
+        {
+            var progress = new Progress<(int Current, int Total, string Stage)>(p =>
+            {
+                _ = InvokeAsync(() =>
+                {
+                    if (!isProcessing) return;
+                    progressPercent = p.Total > 0
+                        ? Math.Clamp((int)Math.Round((p.Current / (double)p.Total) * 95.0), 5, 95)
+                        : 50;
+                    progressStatusText = $"{Loc["StageCompressingPdf"]} ({p.Current}/{p.Total})";
+                    StateHasChanged();
+                });
+            });
+
+            var (result, report) = await PdfEngine.CompressPdfsBatchAsync(selectedFiles, options, progress);
+            lastResult = result;
+            lastReport = report;
+
+            if (result.Success)
+            {
+                progressPercent = 100;
+                StateHasChanged();
+                await DownloadResultAsync(result);
+            }
+            else
+            {
+                errorMessage = result.ErrorMessage;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task DownloadAgainAsync()
+    {
+        if (lastResult != null && lastResult.Success)
+        {
+            await DownloadResultAsync(lastResult);
+        }
+    }
+
+    private async Task DownloadResultAsync(ExecutionResult result)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("mnshor.downloadFileFromByteArray", result.OutputFileName, result.ContentType, result.OutputData);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Download error: {ex.Message}";
+        }
+    }
+
+    private static string FormatFileSize(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        return $"{bytes / (1024.0 * 1024.0):F2} MB";
+    }
+
+    public void Dispose()
+    {
+        Loc.OnChange -= StateHasChanged;
+    }
+}

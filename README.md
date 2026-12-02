@@ -55,6 +55,7 @@ On Windows, Mnshor can run either as a lightweight background Windows Service (`
 | **11. PDF to Images (`JPG` / `PNG` / `WebP`)** | Convert PDF pages into high-DPI images or extract all embedded raster images from a PDF 100% in memory. | **Page to Image**: Visual lazy-loaded page thumbnail picker, custom page ranges (`1-3, 5`), `JPG` / `PNG` / `WebP` output, `Normal (150 DPI)` / `High (216 DPI)` / `Ultra (300 DPI)` quality, live progress bar, direct download for single pages or in-memory `.zip` for multi-page exports.<br>**Extract Embedded Images**: Scans `/XObject` streams (including Form XObjects and `/SMask` transparency) at native resolution with preview gallery, one-click single image download, and batch `.zip` export. |
 | **12. Images to PDF (`JPG` / `PNG` / `WebP`)** | Convert multiple images (`JPG`, `PNG`, `WebP`, `BMP`, `GIF`) into print-ready PDFs 100% in memory. | Multi-image upload (`+ Add More Images`), visual reorder & sort (`A–Z`, `Z–A`, Reverse), per-image & batch `90°` rotation, automatic EXIF orientation fix, **Page Orientation** (`Portrait`/`Landscape`), **Page Size** (`Fit`/`A4`/`US Letter`), **Margins** (`No margin`/`Small`/`Big`), and **Merge into one PDF** or **Separate PDFs (ZIP)**. |
 | **13. Add Page Numbers to PDF** | Stamp customizable, print-ready page numbers across PDF documents 100% in memory. | Live `PDF.js` page thumbnail preview with real-time overlays, 6-spot **Position** grid (Top/Bottom × Left/Center/Right), **CropBox-aware** margins (`Small`/`Recommended`/`Big`), **First page is cover page** toggle, custom starting number & page range (`From`–`To`), format presets (`{n}`, `Page {n}`, `Page {n} of {p}`, `{n} / {p}`, Custom template), **Arabic-Indic numerals (`١، ٢، ٣`)**, and full typography controls (font, size, bold/italic/underline, color, opacity). |
+| **14. Compress PDF** | Reduce PDF file size 100% in memory while keeping vector text razor-sharp and preserving transparency. | Single PDF or multi-PDF batch (`.zip`), 4 quality modes (**High Quality**, **Recommended**, **Extreme**, and **Custom** JPEG quality slider + max resolution), `Mitchell` bicubic image optimization, proportional `/SMask` alpha preservation, optional **Grayscale** & metadata/thumbnail stripping, strict never-increase-size guard, and Before vs. After savings card with instant re-compression. |
 
 ---
 
@@ -79,7 +80,7 @@ mnshor/
 ├── Mnshor.sln                                # Solution file (.NET 11)
 ├── src/
 │   ├── Mnshor/                               # Main Blazor Interactive Server & Windows Service host
-│   │   ├── Components/Pages/                 # 13 interactive document tool pages
+│   │   ├── Components/Pages/                 # 14 interactive document tool pages
 │   │   ├── Engines/                          # In-memory PDF, Word, Excel, Markdown, PowerPoint, Image, Font & Emoji engines
 │   │   ├── Models/                           # Options, metadata, and execution result models
 │   │   ├── Services/                         # Bilingual (AR/EN) localization & state management
@@ -114,7 +115,7 @@ Then open **`http://localhost:5157`** in your browser.
 
 ### 2. Run the Automated Unit Tests
 
-Mnshor includes a comprehensive `xUnit` suite validating PDF merging, splitting, rotation, page removal, reordering, page numbering, metadata sanitization, text/image watermarking, PDF signing, Word (`.docx`) conversion, Excel (`.xlsx`) table pagination, Markdown (`.md`) rendering, bidirectional PowerPoint (`.pptx`) ↔ PDF conversion, and bidirectional PDF ↔ Images conversion:
+Mnshor includes a comprehensive `xUnit` suite validating PDF merging, splitting, rotation, page removal, reordering, page numbering, quality-preserving compression, metadata sanitization, text/image watermarking, PDF signing, Word (`.docx`) conversion, Excel (`.xlsx`) table pagination, Markdown (`.md`) rendering, bidirectional PowerPoint (`.pptx`) ↔ PDF conversion, and bidirectional PDF ↔ Images conversion:
 
 ```powershell
 dotnet test Mnshor.sln -c Release

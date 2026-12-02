@@ -1937,4 +1937,153 @@ End of report.
             new PdfPageNumberOptions { FromPage = 3, ToPage = 1 });
         Assert.False(badRangeRes.Success);
     }
+
+    // =========================================================================
+    // Compress PDF (Single / Batch / Quality Presets / Size Guard) Tests
+    // =========================================================================
+
+    private static byte[] CreateImageHeavySamplePdf(int pages = 2, int imgWidth = 1600, int imgHeight = 1000)
+    {
+        // Generate a photo-like gradient + noise PNG (large when stored lossless in PDF)
+        byte[] pngBytes;
+        using (var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(imgWidth, imgHeight, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Opaque)))
+        {
+            var canvas = surface.Canvas;
+            using var shader = SkiaSharp.SKShader.CreateLinearGradient(
+                new SkiaSharp.SKPoint(0, 0),
+                new SkiaSharp.SKPoint(imgWidth, imgHeight),
+                new[] { new SkiaSharp.SKColor(30, 80, 180), new SkiaSharp.SKColor(220, 120, 60), new SkiaSharp.SKColor(40, 160, 110) },
+                SkiaSharp.SKShaderTileMode.Clamp);
+            using var bgPaint = new SkiaSharp.SKPaint { Shader = shader };
+            canvas.DrawRect(0, 0, imgWidth, imgHeight, bgPaint);
+
+            var rng = new Random(42);
+            using var dotPaint = new SkiaSharp.SKPaint { IsAntialias = true };
+            for (int i = 0; i < 600; i++)
+            {
+                dotPaint.Color = new SkiaSharp.SKColor((byte)rng.Next(256), (byte)rng.Next(256), (byte)rng.Next(256), 180);
+                canvas.DrawCircle(rng.Next(imgWidth), rng.Next(imgHeight), rng.Next(10, 60), dotPaint);
+            }
+
+            using var snap = surface.Snapshot();
+            using var enc = snap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            pngBytes = enc.ToArray();
+        }
+
+        using var doc = new PdfDocument();
+        doc.Info.Title = "Heavy Report";
+        doc.Info.Author = "Mnshor Test";
+        var font = new XFont("Arial", 14, XFontStyleEx.Bold);
+
+        for (int p = 1; p <= pages; p++)
+        {
+            var page = doc.AddPage();
+            using var gfx = XGraphics.FromPdfPage(page);
+            gfx.DrawString($"Page {p} — Crisp Vector Text", font, XBrushes.Black, new XPoint(40, 40));
+            using var imgMs = new MemoryStream(pngBytes, writable: false);
+            using var xImg = XImage.FromStream(imgMs);
+            gfx.DrawImage(xImg, 40, 70, page.Width.Point - 80, 320);
+        }
+
+        using var ms = new MemoryStream();
+        doc.Save(ms, false);
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_CompressPdf_ImageHeavyPdf_ReducesSizeSignificantly()
+    {
+        var heavyBytes = CreateImageHeavySamplePdf(pages: 2, imgWidth: 1600, imgHeight: 1000);
+        var doc = new DocumentItem { FileName = "HeavyReport.pdf", Data = heavyBytes, Size = heavyBytes.Length, PageCount = 2 };
+
+        var (res, report) = await _pdfEngine.CompressPdfAsync(doc, new PdfCompressionOptions
+        {
+            Level = PdfCompressionLevel.Recommended,
+            RemoveMetadata = true
+        });
+
+        Assert.True(res.Success, res.ErrorMessage);
+        Assert.Equal("application/pdf", res.ContentType);
+        Assert.Equal(2, _pdfEngine.GetPageCount(res.OutputData));
+        Assert.False(report.WasAlreadyOptimized);
+        Assert.True(report.ImagesOptimized >= 1);
+        Assert.True(report.CompressedBytes < report.OriginalBytes);
+        Assert.True(report.SavingsPercent > 30.0, $"Expected >30% savings, got {report.SavingsPercent:F1}%");
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_CompressPdf_PresetsOrder_ExtremeSmallerThanHighQuality()
+    {
+        var heavyBytes = CreateImageHeavySamplePdf(pages: 1, imgWidth: 1800, imgHeight: 1200);
+        var doc = new DocumentItem { FileName = "Brochure.pdf", Data = heavyBytes, Size = heavyBytes.Length, PageCount = 1 };
+
+        var (hqRes, hqReport) = await _pdfEngine.CompressPdfAsync(doc, new PdfCompressionOptions { Level = PdfCompressionLevel.HighQuality });
+        var (extRes, extReport) = await _pdfEngine.CompressPdfAsync(doc, new PdfCompressionOptions { Level = PdfCompressionLevel.Extreme });
+
+        Assert.True(hqRes.Success, hqRes.ErrorMessage);
+        Assert.True(extRes.Success, extRes.ErrorMessage);
+        Assert.True(extReport.CompressedBytes <= hqReport.CompressedBytes,
+            $"Expected Extreme ({extReport.CompressedBytes}) <= HighQuality ({hqReport.CompressedBytes})");
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_CompressPdf_BatchMultiplePdfs_ReturnsValidZip()
+    {
+        var bytes1 = CreateImageHeavySamplePdf(pages: 1, imgWidth: 1400, imgHeight: 900);
+        var bytes2 = CreateImageHeavySamplePdf(pages: 1, imgWidth: 1400, imgHeight: 900);
+        var docs = new[]
+        {
+            new DocumentItem { FileName = "DocA.pdf", Data = bytes1, Size = bytes1.Length, PageCount = 1 },
+            new DocumentItem { FileName = "DocB.pdf", Data = bytes2, Size = bytes2.Length, PageCount = 1 }
+        };
+
+        var (res, report) = await _pdfEngine.CompressPdfsBatchAsync(docs, new PdfCompressionOptions
+        {
+            Level = PdfCompressionLevel.Recommended,
+            ConvertImagesToGrayscale = true
+        });
+
+        Assert.True(res.Success, res.ErrorMessage);
+        Assert.Equal("application/zip", res.ContentType);
+        Assert.EndsWith(".zip", res.OutputFileName, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(2, report.FileReports.Count);
+
+        using var zipMs = new MemoryStream(res.OutputData, writable: false);
+        using var zip = new ZipArchive(zipMs, ZipArchiveMode.Read);
+        Assert.Equal(2, zip.Entries.Count);
+        foreach (var entry in zip.Entries)
+        {
+            using var es = entry.Open();
+            using var pMs = new MemoryStream();
+            es.CopyTo(pMs);
+            Assert.Equal(1, _pdfEngine.GetPageCount(pMs.ToArray()));
+        }
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_CompressPdf_AlreadyTinyPdf_NeverIncreasesSize()
+    {
+        var tinyBytes = CreateSamplePdf(2, "Tiny");
+        var doc = new DocumentItem { FileName = "Tiny.pdf", Data = tinyBytes, Size = tinyBytes.Length, PageCount = 2 };
+
+        var (res, report) = await _pdfEngine.CompressPdfAsync(doc, new PdfCompressionOptions { Level = PdfCompressionLevel.Recommended });
+
+        Assert.True(res.Success, res.ErrorMessage);
+        Assert.True(report.CompressedBytes <= report.OriginalBytes);
+        Assert.Equal(2, _pdfEngine.GetPageCount(res.OutputData));
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_CompressPdf_InvalidInput_FailsSafely()
+    {
+        var (emptyRes, _) = await _pdfEngine.CompressPdfAsync(
+            new DocumentItem { FileName = "Empty.pdf", Data = Array.Empty<byte>() },
+            new PdfCompressionOptions());
+        Assert.False(emptyRes.Success);
+
+        var (batchEmptyRes, _) = await _pdfEngine.CompressPdfsBatchAsync(
+            Array.Empty<DocumentItem>(),
+            new PdfCompressionOptions());
+        Assert.False(batchEmptyRes.Success);
+    }
 }

@@ -16,9 +16,14 @@
         <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
             <div class="promo-reel-switcher" role="tablist" aria-label="Promo Reels">
                 <button type="button"
+                        class="promo-reel-tab @(_reelMode == PromoReel.PageNumbers ? "active" : "")"
+                        @onclick="() => SwitchReel(PromoReel.PageNumbers)">
+                    @(Loc.IsRtl ? "ترقيم الصفحات (جديد)" : "Page Numbers (New)")
+                </button>
+                <button type="button"
                         class="promo-reel-tab @(_reelMode == PromoReel.SiteLaunch ? "active" : "")"
                         @onclick="() => SwitchReel(PromoReel.SiteLaunch)">
-                    @(Loc.IsRtl ? "إطلاق الموقع (جديد)" : "Site Launch (New)")
+                    @(Loc.IsRtl ? "إطلاق الموقع" : "Site Launch")
                 </button>
                 <button type="button"
                         class="promo-reel-tab @(_reelMode == PromoReel.MediaSlides ? "active" : "")"
@@ -37,10 +42,12 @@
                 </button>
             </div>
 
-            <a href="@(_reelMode == PromoReel.SignPdf ? "/sign" : "/")" class="btn-lang" style="text-decoration: none;">
-                @(_reelMode == PromoReel.SignPdf
-                    ? (Loc.IsRtl ? "← فتح أداة التوقيع" : "← Open /sign")
-                    : (Loc.IsRtl ? "← العودة للأدوات" : "← Back to Tools"))
+            <a href="@(_reelMode == PromoReel.PageNumbers ? "/page-numbers" : _reelMode == PromoReel.SignPdf ? "/sign" : "/")" class="btn-lang" style="text-decoration: none;">
+                @(_reelMode == PromoReel.PageNumbers
+                    ? (Loc.IsRtl ? "← فتح ترقيم الصفحات" : "← Open /page-numbers")
+                    : _reelMode == PromoReel.SignPdf
+                        ? (Loc.IsRtl ? "← فتح أداة التوقيع" : "← Open /sign")
+                        : (Loc.IsRtl ? "← العودة للأدوات" : "← Back to Tools"))
             </a>
         </div>
     </div>
@@ -49,7 +56,134 @@
         <div class="promo-grid-bg"></div>
         <div class="promo-prism-beam"></div>
 
-        @if (_reelMode == PromoReel.SiteLaunch)
+        @if (_reelMode == PromoReel.PageNumbers)
+        {
+            var pnClass = IsSceneExiting ? "promo-scene scene-cinematic scene-exiting" : "promo-scene scene-cinematic";
+
+            @if (_currentScene == 1)
+            {
+                <div @key="@("pn-1")" class="@pnClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "ميزة جديدة • /page-numbers" : "NEW FEATURE • /page-numbers")</span>
+                    <MnshorLogo Size="104" Animated="true" />
+                    <h2 class="promo-title-xl">@Loc["PageNumbersTitle"]</h2>
+                    <p class="promo-lead">@(Loc.IsRtl ? "ترقيم احترافي لصفحات PDF مع تخطي الغلاف ومواضع متعددة وقوالب مخصصة — 100% في الذاكرة" : "Precision PDF page numbering with cover-page skip, 6-point placement & custom templates — 100% in memory")</p>
+                </div>
+            }
+            else if (_currentScene == 2)
+            {
+                <div @key="@("pn-2")" class="@pnClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "تخطي الغلاف والترقيم التلقائي" : "SMART COVER SKIP & AUTO NUMBERING")</span>
+                    <h2 class="promo-title-xl" style="font-size: clamp(1.45rem, 3.1vw, 2.25rem); margin-top: 0;">
+                        @(Loc.IsRtl ? "تخطّ صفحة الغلاف ورقّم الباقي بدقة" : "Skip the Cover Page. Number the Rest Cleanly.")
+                    </h2>
+                    <div class="pn-pages-spread">
+                        <div class="pn-page-sheet cover">
+                            <div class="conv-pdf-lines">
+                                <div class="conv-pdf-line" style="width: 75%; background: #10B981;"></div>
+                                <div class="conv-pdf-line" style="width: 55%;"></div>
+                                <div class="conv-pdf-line" style="width: 85%;"></div>
+                            </div>
+                            <span class="pn-cover-badge">@Loc["CoverPageSkippedBadge"]</span>
+                        </div>
+                        <div class="pn-page-sheet">
+                            <div class="conv-pdf-lines">
+                                <div class="conv-pdf-line" style="width: 90%;"></div>
+                                <div class="conv-pdf-line" style="width: 74%;"></div>
+                                <div class="conv-pdf-line" style="width: 82%;"></div>
+                                <div class="conv-pdf-line" style="width: 60%;"></div>
+                            </div>
+                            <span class="pn-num-badge" dir="ltr">1 / 12</span>
+                        </div>
+                        <div class="pn-page-sheet">
+                            <div class="conv-pdf-lines">
+                                <div class="conv-pdf-line" style="width: 84%;"></div>
+                                <div class="conv-pdf-line" style="width: 92%;"></div>
+                                <div class="conv-pdf-line" style="width: 68%;"></div>
+                                <div class="conv-pdf-line" style="width: 76%;"></div>
+                            </div>
+                            <span class="pn-num-badge" dir="ltr">2 / 12</span>
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (_currentScene == 3)
+            {
+                <div @key="@("pn-3")" class="@pnClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "موضع الترقيم والنطاقات" : "6-POINT PLACEMENT & PAGE RANGES")</span>
+                    <h2 class="promo-title-xl" style="font-size: clamp(1.45rem, 3.1vw, 2.25rem); margin-top: 0;">
+                        @(Loc.IsRtl ? "ضع رقم الصفحة في أي زاوية أو منتصف" : "Place Page Numbers Exactly Where You Want")
+                    </h2>
+                    <div class="pn-pos-frame" dir="ltr">
+                        <div class="pn-pos-dot">↖</div>
+                        <div class="pn-pos-dot">↑</div>
+                        <div class="pn-pos-dot">↗</div>
+                        <div class="pn-pos-dot">↙</div>
+                        <div class="pn-pos-dot active">1 / 12</div>
+                        <div class="pn-pos-dot">↘</div>
+                    </div>
+                    <div class="promo-pills-row">
+                        <span class="promo-chip">@(Loc.IsRtl ? "تحكم كامل بالهوامش" : "Custom Margins")</span>
+                        <span class="promo-chip">@(Loc.IsRtl ? "من صفحة ← إلى صفحة" : "From Page → To Page")</span>
+                        <span class="promo-chip">@(Loc.IsRtl ? "رقم ابتدائي مخصص" : "Custom Start Number")</span>
+                    </div>
+                </div>
+            }
+            else if (_currentScene == 4)
+            {
+                <div @key="@("pn-4")" class="@pnClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "قوالب الترقيم والخطوط" : "FLEXIBLE TEMPLATES & TYPOGRAPHY")</span>
+                    <h2 class="promo-title-xl" style="font-size: clamp(1.45rem, 3.1vw, 2.25rem); margin-top: 0;">
+                        @(Loc.IsRtl ? "اختر الصيغة والخط واللون المناسب لمستندك" : "Custom Templates, Fonts, Sizes & Colors")
+                    </h2>
+                    <div class="pn-formats-row">
+                        <span class="pn-format-pill">1, 2, 3</span>
+                        <span class="pn-format-pill">Page {n}</span>
+                        <span class="pn-format-pill">Page {n} of {p}</span>
+                        <span class="pn-format-pill">{n} / {p}</span>
+                        <span class="pn-format-pill">@(Loc.IsRtl ? "قالب مخصص" : "Custom Text")</span>
+                    </div>
+                    <div class="promo-pills-row">
+                        <span class="promo-chip">@(Loc.IsRtl ? "معاينة فورية قبل التصدير" : "Live Page Preview")</span>
+                        <span class="promo-chip">@(Loc.IsRtl ? "تخصيص الخط والحجم واللون" : "Font, Size & Ink Color")</span>
+                    </div>
+                </div>
+            }
+            else if (_currentScene == 5)
+            {
+                <div @key="@("pn-5")" class="@pnClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "حفظ فوري داخل الذاكرة" : "100% IN-MEMORY • ZERO CLOUD")</span>
+                    <div class="promo-privacy-ring">
+                        <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                    </div>
+                    <h2 class="promo-title-xl">@(Loc.IsRtl ? "ترقيم فوري بدون رفع أي ملف!" : "Numbered in Milliseconds — Locally!")</h2>
+                    <div class="sim-download-card">
+                        <span style="font-size: 1.6rem;">📥</span>
+                        <div style="text-align: start;">
+                            <div style="font-weight: 700; color: #0F172A;">document_numbered.pdf</div>
+                            <div style="font-size: 0.82rem; color: #059669; font-weight: 600;">@Loc["PageNumbersSuccess"]</div>
+                        </div>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div @key="@("pn-6")" class="@pnClass">
+                    <span class="promo-kicker">@(Loc.IsRtl ? "مفتوح المصدر بالكامل • محلي 100%" : "100% LOCAL • OPEN SOURCE (MIT)")</span>
+                    <MnshorLogo Size="90" Animated="true" />
+                    <h2 class="promo-title-xl" style="font-size: clamp(1.55rem, 3.5vw, 2.55rem);">@(Loc.IsRtl ? "ترقيم صفحات PDF بدقة وخصوصية تامة" : "Clean, Consistent PDF Numbering")</h2>
+                    <div class="promo-finale-actions">
+                        <a href="/page-numbers" class="promo-cta-btn" style="margin-top: 0;">@(Loc.IsRtl ? "جرّب ترقيم الصفحات الآن" : "Try Page Numbers Now")</a>
+                        <a href="https://mnshor.ai" target="_blank" rel="noopener noreferrer" class="promo-github-pill" dir="ltr">
+                            <span>🌐</span>
+                            <span>mnshor.ai</span>
+                        </a>
+                    </div>
+                </div>
+            }
+        }
+        else if (_reelMode == PromoReel.SiteLaunch)
         {
             var launchClass = IsSceneExiting ? "promo-scene scene-cinematic scene-exiting" : "promo-scene scene-cinematic";
 
@@ -60,9 +194,9 @@
                     <MnshorLogo Size="104" Animated="true" />
                     <h2 class="promo-title-xl">@(Loc.IsRtl ? "موقع مَنشُور الرسمي الآن مباشر" : "Mnshor Official Site is Live")</h2>
                     <p class="promo-lead">@(Loc.IsRtl ? "البديل المحلي والمفتوح المصدر لخدمات الـ PDF السحابية — 100% في الذاكرة" : "The Sovereign, Open-Source Alternative to Cloud PDF Services — 100% In-Memory")</p>
-                    <a href="https://amdnaji.github.io/mnshor-site/" target="_blank" rel="noopener noreferrer" class="site-url-pill" dir="ltr">
+                    <a href="https://mnshor.ai" target="_blank" rel="noopener noreferrer" class="site-url-pill" dir="ltr">
                         <span class="site-url-dot"></span>
-                        <span>amdnaji.github.io/mnshor-site</span>
+                        <span>mnshor.ai</span>
                     </a>
                 </div>
             }
@@ -201,11 +335,11 @@
                 <div @key="@("launch-6")" class="@launchClass">
                     <span class="promo-kicker">@(Loc.IsRtl ? "منصة واحدة تغنيك عن كل المواقع السحابية" : "ONE SOVEREIGN SUITE. ZERO COMPROMISE.")</span>
                     <h2 class="promo-title-xl" style="font-size: clamp(1.5rem, 3.2vw, 2.4rem); margin-top: 0;">
-                        @(Loc.IsRtl ? "قوة 13+ أداة في تطبيق محلي واحد" : "13+ Pro Tools in One Lightweight Local App")
+                        @(Loc.IsRtl ? "قوة 14+ أداة في تطبيق محلي واحد" : "14+ Pro Tools in One Lightweight Local App")
                     </h2>
                     <div class="stat-cards-row">
                         <div class="stat-card">
-                            <div class="stat-value">13+</div>
+                            <div class="stat-value">14+</div>
                             <div class="stat-label">@(Loc.IsRtl ? "أداة متكاملة" : "Document Tools")</div>
                         </div>
                         <div class="stat-card">
@@ -230,9 +364,9 @@
                     <MnshorLogo Size="90" Animated="true" />
                     <h2 class="promo-title-xl" style="font-size: clamp(1.55rem, 3.5vw, 2.55rem);">@(Loc.IsRtl ? "بديلك المحلي والآمن لخدمات الـ PDF السحابية" : "Your Local Alternative to Cloud PDF Tools")</h2>
                     <div class="promo-finale-actions">
-                        <a href="https://amdnaji.github.io/mnshor-site/" target="_blank" rel="noopener noreferrer" class="promo-cta-btn" style="margin-top: 0;" dir="ltr">
+                        <a href="https://mnshor.ai" target="_blank" rel="noopener noreferrer" class="promo-cta-btn" style="margin-top: 0;" dir="ltr">
                             <span>🌐</span>
-                            <span>amdnaji.github.io/mnshor-site</span>
+                            <span>mnshor.ai</span>
                         </a>
                         <a href="https://github.com/amdnaji/mnshor" target="_blank" rel="noopener noreferrer" class="promo-github-pill" dir="ltr">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -814,14 +948,15 @@
 </div>
 
 @code {
-    private enum PromoReel { SiteLaunch, MediaSlides, SignPdf, Suite }
+    private enum PromoReel { PageNumbers, SiteLaunch, MediaSlides, SignPdf, Suite }
 
+    private static readonly double[] PageNumSceneStarts = [0.0, 4.5, 9.5, 14.5, 19.5, 24.0];
     private static readonly double[] LaunchSceneStarts = [0.0, 4.5, 9.5, 15.0, 20.5, 25.5, 30.5];
     private static readonly double[] MediaSceneStarts = [0.0, 4.5, 9.0, 13.5, 18.0, 22.5, 27.5, 32.5];
     private static readonly double[] SuiteSceneStarts = [0.0, 4.0, 8.0, 13.0, 17.5];
     private static readonly double[] SignSceneStarts = [0.0, 4.0, 8.5, 13.5, 19.0, 22.5, 26.5];
 
-    private PromoReel _reelMode = PromoReel.SiteLaunch;
+    private PromoReel _reelMode = PromoReel.PageNumbers;
     private double _elapsedSeconds = 0.0;
     private int _currentScene = 1;
     private bool _isPlaying = true;
@@ -830,6 +965,7 @@
 
     private int SceneCount => _reelMode switch
     {
+        PromoReel.PageNumbers => 6,
         PromoReel.SiteLaunch => 7,
         PromoReel.MediaSlides => 8,
         PromoReel.SignPdf => 7,
@@ -837,6 +973,7 @@
     };
     private double TotalDurationSeconds => _reelMode switch
     {
+        PromoReel.PageNumbers => 28.0,
         PromoReel.SiteLaunch => 35.0,
         PromoReel.MediaSlides => 37.0,
         PromoReel.SignPdf => 30.0,
@@ -851,6 +988,7 @@
             if (!_isPlaying) return false;
             double[]? starts = _reelMode switch
             {
+                PromoReel.PageNumbers => PageNumSceneStarts,
                 PromoReel.SiteLaunch => LaunchSceneStarts,
                 PromoReel.MediaSlides => MediaSceneStarts,
                 _ => null
@@ -911,6 +1049,16 @@
 
     private int ComputeScene(double t)
     {
+        if (_reelMode == PromoReel.PageNumbers)
+        {
+            if (t < 4.5) return 1;
+            if (t < 9.5) return 2;
+            if (t < 14.5) return 3;
+            if (t < 19.5) return 4;
+            if (t < 24.0) return 5;
+            return 6;
+        }
+
         if (_reelMode == PromoReel.SiteLaunch)
         {
             if (t < 4.5) return 1;
@@ -977,6 +1125,7 @@
         if (scene < 1 || scene > SceneCount) return;
         var starts = _reelMode switch
         {
+            PromoReel.PageNumbers => PageNumSceneStarts,
             PromoReel.SiteLaunch => LaunchSceneStarts,
             PromoReel.MediaSlides => MediaSceneStarts,
             PromoReel.Suite => SuiteSceneStarts,
