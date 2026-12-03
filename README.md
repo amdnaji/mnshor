@@ -56,6 +56,7 @@ On Windows, Mnshor can run either as a lightweight background Windows Service (`
 | **12. Images to PDF (`JPG` / `PNG` / `WebP`)** | Convert multiple images (`JPG`, `PNG`, `WebP`, `BMP`, `GIF`) into print-ready PDFs 100% in memory. | Multi-image upload (`+ Add More Images`), visual reorder & sort (`A–Z`, `Z–A`, Reverse), per-image & batch `90°` rotation, automatic EXIF orientation fix, **Page Orientation** (`Portrait`/`Landscape`), **Page Size** (`Fit`/`A4`/`US Letter`), **Margins** (`No margin`/`Small`/`Big`), and **Merge into one PDF** or **Separate PDFs (ZIP)**. |
 | **13. Add Page Numbers to PDF** | Stamp customizable, print-ready page numbers across PDF documents 100% in memory. | Live `PDF.js` page thumbnail preview with real-time overlays, 6-spot **Position** grid (Top/Bottom × Left/Center/Right), **CropBox-aware** margins (`Small`/`Recommended`/`Big`), **First page is cover page** toggle, custom starting number & page range (`From`–`To`), format presets (`{n}`, `Page {n}`, `Page {n} of {p}`, `{n} / {p}`, Custom template), **Arabic-Indic numerals (`١، ٢، ٣`)**, and full typography controls (font, size, bold/italic/underline, color, opacity). |
 | **14. Compress PDF** | Reduce PDF file size 100% in memory while keeping vector text razor-sharp and preserving transparency. | Single PDF or multi-PDF batch (`.zip`), 4 quality modes (**High Quality**, **Recommended**, **Extreme**, and **Custom** JPEG quality slider + max resolution), `Mitchell` bicubic image optimization, proportional `/SMask` alpha preservation, optional **Grayscale** & metadata/thumbnail stripping, strict never-increase-size guard, and Before vs. After savings card with instant re-compression. |
+| **15. Protect & Unlock PDF** | Encrypt PDFs with strong passwords or unlock protected PDFs 100% offline on your device. | **Protect PDF (`/protect`)**: **AES-256 (PDF 2.0)** & **AES-128** encryption, live 4-segment **Password Strength Indicator** with rule chips, confirm-password validation, and show/hide toggle.<br>**Unlock PDF (`/unlock`)**: Auto-detects lock status on upload (password-protected, permissions-locked only, or unlocked), cleanly decrypts both User and Owner password PDFs, and exports a permanently unlocked PDF. |
 
 ---
 
@@ -80,7 +81,7 @@ mnshor/
 ├── Mnshor.sln                                # Solution file (.NET 11)
 ├── src/
 │   ├── Mnshor/                               # Main Blazor Interactive Server & Windows Service host
-│   │   ├── Components/Pages/                 # 14 interactive document tool pages
+│   │   ├── Components/Pages/                 # 15 interactive document tool pages
 │   │   ├── Engines/                          # In-memory PDF, Word, Excel, Markdown, PowerPoint, Image, Font & Emoji engines
 │   │   ├── Models/                           # Options, metadata, and execution result models
 │   │   ├── Services/                         # Bilingual (AR/EN) localization & state management
@@ -115,7 +116,7 @@ Then open **`http://localhost:5157`** in your browser.
 
 ### 2. Run the Automated Unit Tests
 
-Mnshor includes a comprehensive `xUnit` suite validating PDF merging, splitting, rotation, page removal, reordering, page numbering, quality-preserving compression, metadata sanitization, text/image watermarking, PDF signing, Word (`.docx`) conversion, Excel (`.xlsx`) table pagination, Markdown (`.md`) rendering, bidirectional PowerPoint (`.pptx`) ↔ PDF conversion, and bidirectional PDF ↔ Images conversion:
+Mnshor includes a comprehensive `xUnit` suite validating PDF merging, splitting, rotation, page removal, reordering, page numbering, quality-preserving compression, AES-256/AES-128 protection & unlocking, metadata sanitization, text/image watermarking, PDF signing, Word (`.docx`) conversion, Excel (`.xlsx`) table pagination, Markdown (`.md`) rendering, bidirectional PowerPoint (`.pptx`) ↔ PDF conversion, and bidirectional PDF ↔ Images conversion:
 
 ```powershell
 dotnet test Mnshor.sln -c Release

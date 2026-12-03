@@ -2093,4 +2093,226 @@ public class FastPdfEngine : IPdfEngine
         if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
         return $"{bytes / (1024.0 * 1024.0):F2} MB";
     }
+
+    // =========================================================================
+    // Protect & Unlock PDF (AES-256 / AES-128 Encryption & Clean Decryption)
+    // =========================================================================
+
+    public PdfSecurityInspection InspectPdfSecurity(byte[] pdfData)
+    {
+        if (pdfData == null || pdfData.Length == 0)
+        {
+            return new PdfSecurityInspection { IsValidPdf = false, ErrorMessage = "Empty PDF data." };
+        }
+
+        try
+        {
+            using var ms = new MemoryStream(pdfData, writable: false);
+            using var doc = PdfReader.Open(ms, PdfDocumentOpenMode.Import);
+            bool isEnc = doc.SecuritySettings.IsEncrypted;
+            return new PdfSecurityInspection
+            {
+                IsValidPdf = true,
+                IsEncrypted = isEnc,
+                RequiresUserPassword = false,
+                HasOwnerRestrictionsOnly = isEnc,
+                PageCount = doc.PageCount
+            };
+        }
+        catch (PdfReaderException ex)
+        {
+            string msg = ex.Message ?? string.Empty;
+            if (msg.Contains("password", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("encrypt", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("protected", StringComparison.OrdinalIgnoreCase))
+            {
+                return new PdfSecurityInspection
+                {
+                    IsValidPdf = true,
+                    IsEncrypted = true,
+                    RequiresUserPassword = true,
+                    HasOwnerRestrictionsOnly = false
+                };
+            }
+
+            return new PdfSecurityInspection
+            {
+                IsValidPdf = false,
+                ErrorMessage = msg
+            };
+        }
+        catch (Exception ex)
+        {
+            return new PdfSecurityInspection
+            {
+                IsValidPdf = false,
+                ErrorMessage = ex.Message
+            };
+        }
+    }
+
+    public async Task<ExecutionResult> ProtectPdfAsync(DocumentItem document, PdfProtectOptions options)
+    {
+        if (document == null || document.Data == null || document.Data.Length == 0)
+        {
+            return ExecutionResult.Fail("Invalid or empty PDF document.");
+        }
+
+        options ??= new PdfProtectOptions();
+        if (string.IsNullOrEmpty(options.UserPassword) && string.IsNullOrEmpty(options.OwnerPassword))
+        {
+            return ExecutionResult.Fail("Please enter a password to protect this PDF.");
+        }
+
+        var sw = Stopwatch.StartNew();
+
+        return await Task.Run(() =>
+        {
+            try
+            {
+                using var inputMs = new MemoryStream(document.Data, writable: false);
+                using var doc = PdfReader.Open(inputMs, PdfDocumentOpenMode.Modify);
+
+                if (doc.SecuritySettings.IsEncrypted)
+                {
+                    return ExecutionResult.Fail("This PDF is already encrypted. Unlock it first before applying new protection.");
+                }
+
+                doc.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
+
+                var sec = doc.SecuritySettings;
+                string userPwd = options.UserPassword ?? string.Empty;
+                string ownerPwd = string.IsNullOrEmpty(options.OwnerPassword) ? userPwd : options.OwnerPassword;
+
+                sec.UserPassword = userPwd;
+                sec.OwnerPassword = ownerPwd;
+
+                sec.PermitPrint = options.PermitPrint;
+                sec.PermitFullQualityPrint = options.PermitPrint && options.PermitFullQualityPrint;
+                sec.PermitExtractContent = options.PermitExtractContent;
+                sec.PermitModifyDocument = options.PermitModifyDocument;
+                sec.PermitAnnotations = options.PermitAnnotations;
+                sec.PermitFormsFill = options.PermitFormsFill;
+                sec.PermitAssembleDocument = options.PermitAssembleDocument;
+
+                if (options.Algorithm == PdfEncryptionAlgorithm.Aes128)
+                {
+                    doc.SecurityHandler.SetEncryptionToV4UsingAES(encryptMetadata: true);
+                }
+                else
+                {
+                    doc.SecurityHandler.SetEncryptionToV5(encryptMetadata: true);
+                }
+
+                int pageCount = doc.PageCount;
+                using var outMs = new MemoryStream();
+                doc.Save(outMs, false);
+                sw.Stop();
+
+                string baseName = Path.GetFileNameWithoutExtension(
+                    string.IsNullOrWhiteSpace(document.FileName) ? "Document.pdf" : document.FileName);
+                string fileName = $"{baseName}_protected_{DateTime.Now:yyyyMMdd_HHmmss}.pdf";
+                string algoLabel = options.Algorithm == PdfEncryptionAlgorithm.Aes128 ? "AES-128" : "AES-256";
+                string summary = $"Protected {pageCount} page(s) with {algoLabel} encryption in {sw.ElapsedMilliseconds} ms";
+
+                return ExecutionResult.Ok(outMs.ToArray(), fileName, summary, sw.ElapsedMilliseconds, "application/pdf");
+            }
+            catch (PdfReaderException ex)
+            {
+                sw.Stop();
+                if ((ex.Message ?? string.Empty).Contains("password", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ExecutionResult.Fail("This PDF is already password-protected. Unlock it first in the Unlock PDF tab.", sw.ElapsedMilliseconds);
+                }
+                return ExecutionResult.Fail($"Protect PDF error: {ex.Message}", sw.ElapsedMilliseconds);
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                return ExecutionResult.Fail($"Protect PDF error: {ex.Message}", sw.ElapsedMilliseconds);
+            }
+        });
+    }
+
+    public async Task<ExecutionResult> UnlockPdfAsync(DocumentItem document, string? password)
+    {
+        if (document == null || document.Data == null || document.Data.Length == 0)
+        {
+            return ExecutionResult.Fail("Invalid or empty PDF document.");
+        }
+
+        var sw = Stopwatch.StartNew();
+
+        return await Task.Run(() =>
+        {
+            try
+            {
+                string pwd = password ?? string.Empty;
+                byte[] unlockedBytes;
+                int pageCount;
+
+                // Import mode accepts BOTH User and Owner passwords and cleanly decrypts all streams/objects
+                using (var importMs = new MemoryStream(document.Data, writable: false))
+                using (var inDoc = PdfReader.Open(importMs, pwd, PdfDocumentOpenMode.Import))
+                {
+                    pageCount = inDoc.PageCount;
+
+                    if (string.IsNullOrEmpty(pwd) && !inDoc.SecuritySettings.IsEncrypted)
+                    {
+                        sw.Stop();
+                        string unBase = Path.GetFileNameWithoutExtension(
+                            string.IsNullOrWhiteSpace(document.FileName) ? "Document.pdf" : document.FileName);
+                        return ExecutionResult.Ok(
+                            document.Data,
+                            $"{unBase}_unlocked.pdf",
+                            $"PDF is already unlocked ({pageCount} page(s)) — no encryption found.",
+                            sw.ElapsedMilliseconds,
+                            "application/pdf");
+                    }
+
+                    using var outDoc = new PdfDocument();
+                    outDoc.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
+
+                    outDoc.Info.Title = inDoc.Info.Title;
+                    outDoc.Info.Author = inDoc.Info.Author;
+                    outDoc.Info.Subject = inDoc.Info.Subject;
+                    outDoc.Info.Keywords = inDoc.Info.Keywords;
+                    outDoc.Info.Creator = inDoc.Info.Creator;
+
+                    for (int i = 0; i < pageCount; i++)
+                    {
+                        outDoc.AddPage(inDoc.Pages[i]);
+                    }
+
+                    using var outMs = new MemoryStream();
+                    outDoc.Save(outMs, false);
+                    unlockedBytes = outMs.ToArray();
+                }
+
+                sw.Stop();
+                string baseName = Path.GetFileNameWithoutExtension(
+                    string.IsNullOrWhiteSpace(document.FileName) ? "Document.pdf" : document.FileName);
+                string fileName = $"{baseName}_unlocked_{DateTime.Now:yyyyMMdd_HHmmss}.pdf";
+                string summary = $"Unlocked {pageCount} page(s) and removed password & restrictions in {sw.ElapsedMilliseconds} ms";
+
+                return ExecutionResult.Ok(unlockedBytes, fileName, summary, sw.ElapsedMilliseconds, "application/pdf");
+            }
+            catch (PdfReaderException ex)
+            {
+                sw.Stop();
+                string msg = ex.Message ?? string.Empty;
+                if (msg.Contains("password", StringComparison.OrdinalIgnoreCase) ||
+                    msg.Contains("invalid", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ExecutionResult.Fail("Incorrect password. Please check the password and try again.", sw.ElapsedMilliseconds);
+                }
+                return ExecutionResult.Fail($"Unlock PDF error: {msg}", sw.ElapsedMilliseconds);
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                return ExecutionResult.Fail($"Unlock PDF error: {ex.Message}", sw.ElapsedMilliseconds);
+            }
+        });
+    }
 }
