@@ -31,4 +31,7 @@ public interface IPdfEngine
         IReadOnlyList<DocumentItem> documents,
         PdfCompressionOptions options,
         IProgress<(int Current, int Total, string Stage)>? progress = null);
+    PdfSecurityInspection InspectPdfSecurity(byte[] pdfData);
+    Task<ExecutionResult> ProtectPdfAsync(DocumentItem document, PdfProtectOptions options);
+    Task<ExecutionResult> UnlockPdfAsync(DocumentItem document, string? password);
 }

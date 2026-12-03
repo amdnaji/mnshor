@@ -2086,4 +2086,147 @@ End of report.
             new PdfCompressionOptions());
         Assert.False(batchEmptyRes.Success);
     }
+
+    // =========================================================================
+    // Protect & Unlock PDF (AES-256 / AES-128 / Permissions / Decryption) Tests
+    // =========================================================================
+
+    [Fact]
+    public async Task FastPdfEngine_ProtectPdf_Aes256WithUserPassword_EncryptsAndInspectsCorrectly()
+    {
+        var raw = CreateSamplePdf(3, "Confidential");
+        var doc = new DocumentItem { FileName = "Secret.pdf", Data = raw, Size = raw.Length, PageCount = 3 };
+
+        var res = await _pdfEngine.ProtectPdfAsync(doc, new PdfProtectOptions
+        {
+            UserPassword = "Strong!Pass2026",
+            Algorithm = PdfEncryptionAlgorithm.Aes256,
+            PermitPrint = true,
+            PermitExtractContent = false,
+            PermitModifyDocument = false
+        });
+
+        Assert.True(res.Success, res.ErrorMessage);
+        Assert.NotEmpty(res.OutputData);
+        Assert.Contains("AES-256", res.Summary);
+
+        var inspect = _pdfEngine.InspectPdfSecurity(res.OutputData);
+        Assert.True(inspect.IsValidPdf);
+        Assert.True(inspect.IsEncrypted);
+        Assert.True(inspect.RequiresUserPassword);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_ProtectPdf_Aes128WithSeparateOwnerPassword_EncryptsAndEnforces()
+    {
+        var raw = CreateSamplePdf(2, "Contract");
+        var doc = new DocumentItem { FileName = "Contract.pdf", Data = raw, Size = raw.Length, PageCount = 2 };
+
+        var res = await _pdfEngine.ProtectPdfAsync(doc, new PdfProtectOptions
+        {
+            UserPassword = "UserOpen123",
+            OwnerPassword = "OwnerMaster!999",
+            Algorithm = PdfEncryptionAlgorithm.Aes128,
+            PermitPrint = false,
+            PermitExtractContent = false
+        });
+
+        Assert.True(res.Success, res.ErrorMessage);
+        Assert.Contains("AES-128", res.Summary);
+
+        var inspect = _pdfEngine.InspectPdfSecurity(res.OutputData);
+        Assert.True(inspect.IsValidPdf);
+        Assert.True(inspect.IsEncrypted);
+        Assert.True(inspect.RequiresUserPassword);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_UnlockPdf_WithCorrectUserPassword_ProducesUnencryptedPdf()
+    {
+        var raw = CreateSamplePdf(4, "ProtectedDoc");
+        var doc = new DocumentItem { FileName = "Locked.pdf", Data = raw, Size = raw.Length, PageCount = 4 };
+
+        var lockedRes = await _pdfEngine.ProtectPdfAsync(doc, new PdfProtectOptions
+        {
+            UserPassword = "OpenMe#2026",
+            OwnerPassword = "SeparateOwner!2026",
+            Algorithm = PdfEncryptionAlgorithm.Aes256
+        });
+        Assert.True(lockedRes.Success, lockedRes.ErrorMessage);
+
+        var lockedDoc = new DocumentItem { FileName = "Locked.pdf", Data = lockedRes.OutputData, Size = lockedRes.OutputData.Length };
+        var unlockRes = await _pdfEngine.UnlockPdfAsync(lockedDoc, "OpenMe#2026");
+
+        Assert.True(unlockRes.Success, unlockRes.ErrorMessage);
+        Assert.Equal(4, _pdfEngine.GetPageCount(unlockRes.OutputData));
+
+        var inspectAfter = _pdfEngine.InspectPdfSecurity(unlockRes.OutputData);
+        Assert.True(inspectAfter.IsValidPdf);
+        Assert.False(inspectAfter.IsEncrypted);
+        Assert.False(inspectAfter.RequiresUserPassword);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_UnlockPdf_WithOwnerPassword_RemovesSecurityCleanly()
+    {
+        var raw = CreateSamplePdf(3, "OwnerLocked");
+        var doc = new DocumentItem { FileName = "OwnerLocked.pdf", Data = raw, Size = raw.Length, PageCount = 3 };
+
+        var lockedRes = await _pdfEngine.ProtectPdfAsync(doc, new PdfProtectOptions
+        {
+            UserPassword = "UserPass1!",
+            OwnerPassword = "MasterOwner9!",
+            Algorithm = PdfEncryptionAlgorithm.Aes256
+        });
+        Assert.True(lockedRes.Success, lockedRes.ErrorMessage);
+
+        var lockedDoc = new DocumentItem { FileName = "OwnerLocked.pdf", Data = lockedRes.OutputData, Size = lockedRes.OutputData.Length };
+        var unlockRes = await _pdfEngine.UnlockPdfAsync(lockedDoc, "MasterOwner9!");
+
+        Assert.True(unlockRes.Success, unlockRes.ErrorMessage);
+        Assert.Equal(3, _pdfEngine.GetPageCount(unlockRes.OutputData));
+
+        var inspectAfter = _pdfEngine.InspectPdfSecurity(unlockRes.OutputData);
+        Assert.True(inspectAfter.IsValidPdf);
+        Assert.False(inspectAfter.IsEncrypted);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_UnlockPdf_WrongPassword_FailsSafelyWithClearMessage()
+    {
+        var raw = CreateSamplePdf(2, "Locked");
+        var doc = new DocumentItem { FileName = "Locked.pdf", Data = raw, Size = raw.Length, PageCount = 2 };
+
+        var lockedRes = await _pdfEngine.ProtectPdfAsync(doc, new PdfProtectOptions
+        {
+            UserPassword = "RightPassword!1",
+            Algorithm = PdfEncryptionAlgorithm.Aes256
+        });
+        Assert.True(lockedRes.Success, lockedRes.ErrorMessage);
+
+        var lockedDoc = new DocumentItem { FileName = "Locked.pdf", Data = lockedRes.OutputData, Size = lockedRes.OutputData.Length };
+        var wrongRes = await _pdfEngine.UnlockPdfAsync(lockedDoc, "WrongPassword");
+
+        Assert.False(wrongRes.Success);
+        Assert.Contains("password", wrongRes.ErrorMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_ProtectAndUnlock_InvalidInputs_FailSafely()
+    {
+        var emptyProtect = await _pdfEngine.ProtectPdfAsync(
+            new DocumentItem { FileName = "Empty.pdf", Data = Array.Empty<byte>() },
+            new PdfProtectOptions { UserPassword = "abc" });
+        Assert.False(emptyProtect.Success);
+
+        var noPwdProtect = await _pdfEngine.ProtectPdfAsync(
+            new DocumentItem { FileName = "Doc.pdf", Data = CreateSamplePdf(1) },
+            new PdfProtectOptions { UserPassword = "", OwnerPassword = "" });
+        Assert.False(noPwdProtect.Success);
+
+        var emptyUnlock = await _pdfEngine.UnlockPdfAsync(
+            new DocumentItem { FileName = "Empty.pdf", Data = Array.Empty<byte>() },
+            "abc");
+        Assert.False(emptyUnlock.Success);
+    }
 }
