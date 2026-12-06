@@ -22,6 +22,7 @@ public sealed class WebFontAssetProvider : IFontAssetProvider
         bool IsArabic = false,
         bool IsSignature = false,
         bool IsMono = false,
+        bool IsEmoji = false,
         string[]? Aliases = null);
 
     private static readonly FontSpec[] Catalog =
@@ -83,7 +84,14 @@ public sealed class WebFontAssetProvider : IFontAssetProvider
             "IBM Plex Mono",
             "IBM Plex Mono",
             IsMono: true,
-            Aliases: ["Consolas", "Courier New", "consola.ttf", "cour.ttf"])
+            Aliases: ["Consolas", "Courier New", "consola.ttf", "cour.ttf"]),
+        new(
+            FontCategory.Emoji,
+            "NotoEmoji-Regular.ttf",
+            "Noto Emoji",
+            "Noto Emoji",
+            IsEmoji: true,
+            Aliases: ["Segoe UI Emoji", "seguiemj.ttf"])
     ];
 
     public WebFontAssetProvider(HttpClient http)
@@ -120,6 +128,7 @@ public sealed class WebFontAssetProvider : IFontAssetProvider
                             isArabic: spec.IsArabic,
                             isSignature: spec.IsSignature,
                             isMono: spec.IsMono,
+                            isEmoji: spec.IsEmoji,
                             displayName: spec.DisplayName,
                             aliases: spec.Aliases);
                     }

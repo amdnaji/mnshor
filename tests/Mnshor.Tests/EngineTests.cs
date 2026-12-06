@@ -43,12 +43,12 @@ public class EngineTests
 
         if (fontsDir == null) return;
 
-        void TryRegister(string file, string family, bool isBold = false, bool isArabic = false, bool isSignature = false, bool isMono = false, string[]? aliases = null)
+        void TryRegister(string file, string family, bool isBold = false, bool isArabic = false, bool isSignature = false, bool isMono = false, bool isEmoji = false, string[]? aliases = null)
         {
             var path = Path.Combine(fontsDir, file);
             if (File.Exists(path))
             {
-                FontAssetRegistry.RegisterFont(family, File.ReadAllBytes(path), isBold: isBold, isArabic: isArabic, isSignature: isSignature, isMono: isMono, aliases: aliases);
+                FontAssetRegistry.RegisterFont(family, File.ReadAllBytes(path), isBold: isBold, isArabic: isArabic, isSignature: isSignature, isMono: isMono, isEmoji: isEmoji, aliases: aliases);
             }
         }
 
@@ -57,6 +57,7 @@ public class EngineTests
         TryRegister("Amiri-Regular.ttf", "Amiri", isArabic: true, aliases: ["Times New Roman", "times.ttf"]);
         TryRegister("GreatVibes-Regular.ttf", "Great Vibes", isSignature: true, aliases: ["Segoe Script"]);
         TryRegister("IBMPlexMono-Regular.ttf", "IBM Plex Mono", isMono: true, aliases: ["Consolas", "Courier New", "consola.ttf"]);
+        TryRegister("NotoEmoji-Regular.ttf", "Noto Emoji", isEmoji: true, aliases: ["Segoe UI Emoji", "seguiemj.ttf"]);
     }
 
     private readonly FastPdfEngine _pdfEngine = new();
