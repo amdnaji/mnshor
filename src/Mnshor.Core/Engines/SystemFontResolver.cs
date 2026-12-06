@@ -55,6 +55,60 @@ public class SystemFontResolver : IFontResolver
             }
         }
 
+        // 3. Cross-platform fallback for Linux/macOS environments (e.g., Ubuntu CI runners)
+        var crossPlatformBytes = TryLoadCrossPlatformFallbackFont();
+        if (crossPlatformBytes != null)
+        {
+            FontCache[faceName] = crossPlatformBytes;
+            return crossPlatformBytes;
+        }
+
+        return null;
+    }
+
+    private static byte[]? TryLoadCrossPlatformFallbackFont()
+    {
+        string[] searchRoots =
+        [
+            "/usr/share/fonts",
+            "/usr/local/share/fonts",
+            "/System/Library/Fonts",
+            "/Library/Fonts"
+        ];
+
+        string[] preferredNames =
+        [
+            "LiberationSans-Regular.ttf",
+            "DejaVuSans.ttf",
+            "NotoSans-Regular.ttf",
+            "FreeSans.ttf",
+            "Arial.ttf"
+        ];
+
+        foreach (var root in searchRoots)
+        {
+            if (!Directory.Exists(root))
+                continue;
+
+            try
+            {
+                foreach (var preferred in preferredNames)
+                {
+                    var match = Directory.EnumerateFiles(root, preferred, SearchOption.AllDirectories).FirstOrDefault();
+                    if (match != null)
+                        return File.ReadAllBytes(match);
+                }
+
+                var anyTtf = Directory.EnumerateFiles(root, "*.ttf", SearchOption.AllDirectories).FirstOrDefault();
+                if (anyTtf != null)
+                    return File.ReadAllBytes(anyTtf);
+            }
+            catch
+            {
+                // Ignore inaccessible system font subdirectories
+            }
+        }
+
         return null;
     }
 
