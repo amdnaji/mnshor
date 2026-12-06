@@ -10,7 +10,7 @@
 
 [![CI](https://github.com/amdnaji/mnshor/actions/workflows/ci.yml/badge.svg)](https://github.com/amdnaji/mnshor/actions/workflows/ci.yml)
 [![Deploy to GitHub Pages](https://github.com/amdnaji/mnshor/actions/workflows/release.yml/badge.svg)](https://github.com/amdnaji/mnshor/actions/workflows/release.yml)
-[![Version](https://img.shields.io/badge/Version-0.9.0--alpha-D4A359)](#)
+[![Version](https://img.shields.io/badge/Version-0.9.0--beta-D4A359)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 11.0 WASM](https://img.shields.io/badge/.NET%2011.0-Blazor%20WebAssembly-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
 [![Platform](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20iOS%20%7C%20Android-0078D6)](#يعمل-على-جميع-الأنظمة)

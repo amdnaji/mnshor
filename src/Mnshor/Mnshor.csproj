@@ -4,7 +4,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.9.0-alpha</Version>
+    <Version>0.9.0-beta</Version>
     <AssemblyTitle>Mnshor</AssemblyTitle>
     <Product>Mnshor</Product>
     <ServiceWorkerAssetsManifest>service-worker-assets.js</ServiceWorkerAssetsManifest>
