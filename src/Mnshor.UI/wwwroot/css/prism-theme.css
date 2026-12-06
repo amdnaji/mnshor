@@ -124,6 +124,11 @@ h1:focus {
     border-radius: 20px;
     font-size: 0.82rem;
     font-weight: 500;
+    white-space: nowrap;
+}
+
+.security-pill svg {
+    flex-shrink: 0;
 }
 
 .btn-lang {
@@ -139,12 +144,99 @@ h1:focus {
     display: flex;
     align-items: center;
     gap: 0.45rem;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .btn-lang:hover {
     background: var(--bg-subtle);
     color: var(--text-primary);
     border-color: var(--border-hover);
+}
+
+/* Mobile & Tablet Responsive Header & Layout */
+@media (max-width: 768px) {
+    .mnshor-header {
+        padding: 0.7rem max(1rem, env(safe-area-inset-right)) 0.7rem max(1rem, env(safe-area-inset-left));
+        flex-wrap: wrap;
+        row-gap: 0.55rem;
+        column-gap: 0.75rem;
+    }
+
+    .mnshor-logo-link {
+        flex-shrink: 0;
+        gap: 0.6rem;
+    }
+
+    .mnshor-logo-icon {
+        width: 32px;
+        height: 32px;
+    }
+
+    .mnshor-brand-text {
+        font-size: 1.18rem;
+    }
+
+    .header-actions {
+        display: contents;
+    }
+
+    .btn-lang {
+        order: 2;
+        padding: 0.38rem 0.75rem;
+        font-size: 0.82rem;
+    }
+
+    .security-pill {
+        order: 3;
+        flex: 1 0 100%;
+        justify-content: center;
+        font-size: 0.76rem;
+        padding: 0.3rem 0.75rem;
+        border-radius: 10px;
+        white-space: normal;
+        text-align: center;
+        line-height: 1.3;
+    }
+
+    .mnshor-container {
+        margin: 1.5rem auto 3rem auto;
+        padding: 0 1rem;
+    }
+
+    .hero-section {
+        margin-bottom: 1.75rem;
+    }
+
+    .hero-title {
+        font-size: 1.48rem;
+    }
+
+    .hero-subtitle {
+        font-size: 0.93rem;
+    }
+
+    .panel-card {
+        padding: 1.25rem 1rem;
+    }
+
+    .panel-header {
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+
+    .smart-dropzone {
+        padding: 2rem 1rem;
+    }
+
+    .file-item {
+        flex-wrap: wrap;
+        gap: 0.75rem;
+    }
+
+    .excel-md-mode-switcher {
+        flex-wrap: wrap;
+    }
 }
 
 /* Container */
