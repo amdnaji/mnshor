@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       custom_domain:
-        description: 'Optional custom domain (leave empty for https://<user>.github.io/<repo>/)'
+        description: 'Custom domain for GitHub Pages (defaults to mnshor.ai)'
         required: false
-        default: ''
+        default: 'mnshor.ai'
         type: string
 
 permissions:
@@ -51,7 +51,7 @@ jobs:
         run: |
           $wwwroot = "dist/wasm-publish/wwwroot"
           $repoName = "${{ github.event.repository.name }}"
-          $customDomain = "${{ inputs.custom_domain }}".Trim()
+          $customDomain = if ("${{ inputs.custom_domain }}".Trim()) { "${{ inputs.custom_domain }}".Trim() } else { "mnshor.ai" }
 
           # 1. Disable Jekyll so _framework/ and _content/ folders are served
           New-Item -ItemType File -Path (Join-Path $wwwroot ".nojekyll") -Force | Out-Null
@@ -129,5 +129,5 @@ jobs:
 
             **100% Private · 100% Local in Your Browser (Blazor WebAssembly PWA) · Runs on Any Platform**
 
-            - **Live Web App (GitHub Pages):** https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+            - **Live Web App:** https://mnshor.ai/
             - **Zero Cloud Uploads:** Every PDF, Word, Excel, PowerPoint, and image operation runs locally in your browser's RAM and works offline.
