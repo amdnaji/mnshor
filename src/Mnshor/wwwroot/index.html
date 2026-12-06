@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Mnshor | منشور - 100% Client-Side PDF &amp; Document Suite</title>
+    <base href="/" />
+
+    <!-- Cross-Platform PWA Meta Tags (iOS Safari, Android Chrome, Desktop) -->
+    <meta name="theme-color" content="#0B1120" />
+    <meta name="description" content="High-speed, 100% browser-local PDF &amp; Office document processing suite with zero cloud uploads." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Mnshor" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="_content/Mnshor.UI/favicon.svg" />
+    <link rel="apple-touch-icon" href="_content/Mnshor.UI/favicon.svg" />
+
+    <link rel="stylesheet" href="_content/Mnshor.UI/css/prism-theme.css?v=8" />
+    <link rel="stylesheet" href="Mnshor.styles.css" />
+    <style>
+        .mnshor-boot-shell {
+            min-height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 1.25rem;
+            background: #0b1120;
+            color: #e2e8f0;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            padding: 1.5rem;
+            text-align: center;
+        }
+        .mnshor-boot-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+        .mnshor-boot-sub {
+            font-size: 0.92rem;
+            color: #94a3b8;
+            max-width: 360px;
+        }
+        .mnshor-boot-bar {
+            width: min(280px, 80vw);
+            height: 6px;
+            background: rgba(148, 163, 184, 0.2);
+            border-radius: 999px;
+            overflow: hidden;
+        }
+        .mnshor-boot-bar::after {
+            content: "";
+            display: block;
+            height: 100%;
+            width: var(--blazor-load-percentage, 12%);
+            background: linear-gradient(90deg, #d4a359, #f59e0b);
+            border-radius: 999px;
+            transition: width 0.2s ease;
+        }
+        .mnshor-boot-pct::after {
+            content: var(--blazor-load-percentage-text, "Initializing local engine...");
+            font-size: 0.82rem;
+            color: #cbd5e1;
+        }
+        #blazor-error-ui {
+            background: #7f1d1d;
+            color: #fef2f2;
+            bottom: 0;
+            box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.35);
+            display: none;
+            left: 0;
+            padding: 0.75rem 1.25rem;
+            position: fixed;
+            width: 100%;
+            z-index: 1000;
+        }
+        #blazor-error-ui .reload {
+            color: #fde68a;
+            margin-inline-start: 0.5rem;
+            font-weight: 600;
+        }
+        #blazor-error-ui .dismiss {
+            cursor: pointer;
+            position: absolute;
+            right: 1rem;
+            top: 0.65rem;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="app">
+        <div class="mnshor-boot-shell">
+            <img src="_content/Mnshor.UI/favicon.svg" alt="Mnshor" width="64" height="64" />
+            <div class="mnshor-boot-title">Mnshor · منشور</div>
+            <div class="mnshor-boot-sub">100% Browser-Local PDF &amp; Document Suite — Zero Cloud Uploads</div>
+            <div class="mnshor-boot-bar"></div>
+            <div class="mnshor-boot-pct"></div>
+        </div>
+    </div>
+
+    <div id="blazor-error-ui">
+        An unhandled error has occurred.
+        <a href="." class="reload">Reload</a>
+        <span class="dismiss">🗙</span>
+    </div>
+
+    <script type="module" src="_content/Mnshor.UI/js/pdf-init.mjs?v=6.5.438"></script>
+    <script src="_content/Mnshor.UI/js/mnshor.js?v=10"></script>
+    <script src="_framework/blazor.webassembly.js"></script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('service-worker.js');
+        }
+    </script>
+</body>
+
+</html>
