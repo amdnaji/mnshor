@@ -1,0 +1,317 @@
+@page "/merge"
+@inject LocalizationState Loc
+@inject IPdfEngine PdfEngine
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>@Loc["MergePdfTitle"] - @Loc["AppName"]</PageTitle>
+
+<a href="./" class="back-link">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+    </svg>
+    <span>@Loc["BackToTools"]</span>
+</a>
+
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h1 class="panel-title">@Loc["MergePdfTitle"]</h1>
+            <p class="panel-desc">@Loc["MergePdfDesc"]</p>
+        </div>
+        @if (files.Count > 0)
+        {
+            <button type="button" class="btn-lang" @onclick="ClearFiles" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-surface);">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3 6 5 6 21 6"></polyline>
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+                <span>@Loc["ClearAll"]</span>
+            </button>
+        }
+    </div>
+
+    <FileUploadProgress State="uploadState" />
+
+    <!-- Dropzone -->
+    <label class="smart-dropzone" style="@(uploadState.IsUploading ? "display: none;" : "")">
+        <InputFile class="dropzone-input-overlay" OnChange="OnFilesSelected" multiple accept=".pdf" />
+        <div class="dropzone-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+        </div>
+        <div class="dropzone-text">@Loc["DragDropPrompt"]</div>
+        <div class="dropzone-subtext">PDF files only (Max 500 MB)</div>
+    </label>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div style="margin-top: 1.25rem; padding: 0.85rem 1.25rem; background: var(--danger-surface); border: 1px solid var(--danger-border); border-radius: 8px; color: var(--danger); font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
+            <span>@errorMessage</span>
+        </div>
+    }
+
+    <!-- File Queue List -->
+    @if (files.Count > 0)
+    {
+        <div class="file-list">
+            @for (int i = 0; i < files.Count; i++)
+            {
+                int index = i;
+                var item = files[index];
+                <div class="file-item">
+                    <div class="file-info">
+                        <div class="file-icon">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="file-name" title="@item.FileName">@item.FileName</div>
+                            <div class="file-meta-badges">
+                                <span class="file-badge">@item.FormattedSize</span>
+                                <span class="file-badge badge-accent">
+                                    @item.PageCount @Loc["PagesCount"]
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="file-actions">
+                        <button type="button" class="action-icon-btn" disabled="@(index == 0)" @onclick="() => MoveUp(index)" title="@Loc["MoveUp"]">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="12" y1="19" x2="12" y2="5"></line>
+                                <polyline points="5 12 12 5 19 12"></polyline>
+                            </svg>
+                        </button>
+                        <button type="button" class="action-icon-btn" disabled="@(index == files.Count - 1)" @onclick="() => MoveDown(index)" title="@Loc["MoveDown"]">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="12" y1="5" x2="12" y2="19"></line>
+                                <polyline points="19 12 12 19 5 12"></polyline>
+                            </svg>
+                        </button>
+                        <button type="button" class="action-icon-btn btn-delete" @onclick="() => RemoveFile(index)" title="@Loc["Remove"]">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="18" y1="6" x2="6" y2="18"></line>
+                                <line x1="6" y1="6" x2="18" y2="18"></line>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.85rem 1.25rem; background: var(--bg-subtle); border-radius: 10px; margin-bottom: 1.5rem; font-size: 0.9rem;">
+            <div>
+                <span style="color: var(--text-secondary);">@Loc["TotalFiles"]: </span>
+                <strong style="color: var(--text-primary);">@files.Count</strong>
+            </div>
+            <div>
+                <span style="color: var(--text-secondary);">@Loc["TotalPages"]: </span>
+                <strong style="color: var(--brand-primary);">@files.Sum(f => f.PageCount)</strong>
+            </div>
+        </div>
+
+        <button type="button" class="btn-primary-action" disabled="@isProcessing" @onclick="ExecuteMerge">
+            @if (isProcessing)
+            {
+                <span>@Loc["Processing"]</span>
+            }
+            else
+            {
+                <span>@Loc["MergeButton"]</span>
+            }
+        </button>
+    }
+
+    <!-- Result Telemetry -->
+    @if (lastResult != null && lastResult.Success)
+    {
+        <div class="telemetry-card">
+            <div class="telemetry-header">
+                <span style="display: flex; align-items: center; gap: 0.4rem;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                    <span>@Loc["MergeSuccess"]</span>
+                </span>
+                <span class="telemetry-speed">⚡ @lastResult.ElapsedMilliseconds @Loc["Milliseconds"]</span>
+            </div>
+            <div class="telemetry-summary">
+                @lastResult.Summary
+            </div>
+            <div class="telemetry-note">
+                @Loc["ZeroDiskIoNotice"]
+            </div>
+            <div style="margin-top: 0.35rem;">
+                <button type="button" class="btn-primary-action" style="padding: 0.65rem 1.5rem; font-size: 0.92rem; width: auto;" @onclick="DownloadAgain">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    <span>@Loc["DownloadResult"] (@lastResult.OutputFileName)</span>
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<DocumentItem> files = new();
+    private bool isProcessing = false;
+    private string? errorMessage;
+    private ExecutionResult? lastResult;
+
+    protected override void OnInitialized()
+    {
+        Loc.OnChange += StateHasChanged;
+    }
+
+    private readonly FileUploadProgressState uploadState = new();
+
+    private async Task OnFilesSelected(InputFileChangeEventArgs e)
+    {
+        errorMessage = null;
+        lastResult = null;
+        var selected = e.GetMultipleFiles(maximumFileCount: 50)
+            .Where(f => f.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        try
+        {
+            for (int i = 0; i < selected.Count; i++)
+            {
+                var file = selected[i];
+                try
+                {
+                    var data = await BrowserFileReader.ReadWithProgressAsync(
+                        file,
+                        maxAllowedSize: 500 * 1024 * 1024,
+                        uploadState,
+                        () => InvokeAsync(StateHasChanged),
+                        fileIndex: i + 1,
+                        totalFiles: selected.Count);
+
+                    int pages = PdfEngine.GetPageCount(data);
+
+                    files.Add(new DocumentItem
+                    {
+                        FileName = file.Name,
+                        ContentType = file.ContentType,
+                        Size = file.Size,
+                        PageCount = pages,
+                        Data = data
+                    });
+                }
+                catch (Exception ex)
+                {
+                    errorMessage = $"Error loading {file.Name}: {ex.Message}";
+                }
+            }
+        }
+        finally
+        {
+            uploadState.Reset();
+            StateHasChanged();
+        }
+    }
+
+    private void MoveUp(int index)
+    {
+        if (index > 0)
+        {
+            var item = files[index];
+            files.RemoveAt(index);
+            files.Insert(index - 1, item);
+        }
+    }
+
+    private void MoveDown(int index)
+    {
+        if (index < files.Count - 1)
+        {
+            var item = files[index];
+            files.RemoveAt(index);
+            files.Insert(index + 1, item);
+        }
+    }
+
+    private void RemoveFile(int index)
+    {
+        if (index >= 0 && index < files.Count)
+        {
+            files.RemoveAt(index);
+        }
+    }
+
+    private void ClearFiles()
+    {
+        files.Clear();
+        lastResult = null;
+        errorMessage = null;
+    }
+
+    private async Task ExecuteMerge()
+    {
+        if (files.Count < 2)
+        {
+            errorMessage = Loc["AtLeastTwoFiles"];
+            return;
+        }
+
+        errorMessage = null;
+        isProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            lastResult = await PdfEngine.MergeAsync(files);
+            if (lastResult.Success)
+            {
+                await DownloadResult(lastResult);
+            }
+            else
+            {
+                errorMessage = lastResult.ErrorMessage;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task DownloadAgain()
+    {
+        if (lastResult != null && lastResult.Success)
+        {
+            await DownloadResult(lastResult);
+        }
+    }
+
+    private async Task DownloadResult(ExecutionResult result)
+    {
+        await JS.InvokeVoidAsync("mnshor.downloadFileFromByteArray", result.OutputFileName, result.ContentType, result.OutputData);
+    }
+
+    public void Dispose()
+    {
+        Loc.OnChange -= StateHasChanged;
+    }
+}

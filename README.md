@@ -1,40 +1,62 @@
 <div align="center">
 
-<img src="src/Mnshor/wwwroot/favicon.svg" alt="Mnshor Logo" width="88" height="88" />
+<img src="src/Mnshor.UI/wwwroot/favicon.svg" alt="Mnshor Logo" width="88" height="88" />
 
 # Mnshor — مَنشُور
 
-**High-Speed, 100% Local-First & In-Memory PDF and Document Processing Suite**
+### 🔒 100% Private · ⚡ 100% Local in Your Browser · 🌍 Runs on Any Platform
+
+**Your files NEVER leave your device. Zero cloud uploads. Zero servers. Works completely offline.**
 
 [![CI](https://github.com/amdnaji/mnshor/actions/workflows/ci.yml/badge.svg)](https://github.com/amdnaji/mnshor/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/amdnaji/mnshor?include_prereleases&label=Release)](https://github.com/amdnaji/mnshor/releases)
-[![Version](https://img.shields.io/badge/Version-0.8.0--alpha-D4A359)](#)
+[![Deploy to GitHub Pages](https://github.com/amdnaji/mnshor/actions/workflows/release.yml/badge.svg)](https://github.com/amdnaji/mnshor/actions/workflows/release.yml)
+[![Version](https://img.shields.io/badge/Version-0.9.0--alpha-D4A359)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![.NET 11.0](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Cross--Platform%20Web-0078D6)](#getting-started)
-[![Privacy](https://img.shields.io/badge/Privacy-100%25%20In--Memory%20%7C%20Zero%20Cloud-059669)](#why-mnshor)
+[![.NET 11.0 WASM](https://img.shields.io/badge/.NET%2011.0-Blazor%20WebAssembly-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
+[![Platform](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20iOS%20%7C%20Android-0078D6)](#runs-on-any-platform)
+[![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local%20%7C%20Zero%20Uploads%20%7C%20Offline%20PWA-059669)](#why-mnshor)
 
 **[English](README.md)** · **[العربية (Arabic)](README.ar.md)**
+
+<br />
+
+<img src="assets/mnshor-preview.png" alt="Mnshor — 100% Private, Local & Offline PDF and Document Suite" width="900" />
 
 </div>
 
 ---
 
-## Overview
+> [!IMPORTANT]
+> **🛡️ Verifiable Zero-Upload Privacy — Don't Just Trust Us, Prove It Yourself:**
+> Open your browser's **DevTools → Network tab** (or turn on **Airplane Mode** after the first visit) and process any PDF, Word, Excel, PowerPoint, or image file. **Zero bytes are ever sent to any server.** Every operation runs **100% locally in your browser's RAM** via WebAssembly.
 
-**Mnshor (مَنشُور)** is a fast, privacy-first PDF and document processing suite engineered to run **100% locally on your machine**. Every document operation—merging, splitting, rotating, numbering pages, watermarking, signing, stripping metadata, converting PDFs to/from images (`JPG`/`PNG`/`WebP`), or converting Word (`.docx`), Excel (`.xlsx`), Markdown (`.md`), and PowerPoint (`.pptx`) files—executes **entirely in RAM (`MemoryStream`)** with **zero cloud uploads** and **zero temporary disk writes**.
+## Runs on Any Platform
 
-On Windows, Mnshor can run either as a lightweight background Windows Service (`MnshorService` bound strictly to `http://127.0.0.1:5157`) paired with an instant desktop launcher (`Mnshor.Launcher.exe`), or directly as a self-hosted .NET 11 web application.
+No `.msi`, no `.exe`, no heavy desktop install — just open Mnshor in any modern browser or install it as an **Offline Progressive Web App (PWA)**:
+
+- **Desktop:** Windows, macOS, Linux (Chrome, Edge, Safari, Firefox)
+- **Mobile & Tablet:** iOS (iPhone / iPad Safari) & Android (Chrome / Edge / Firefox)
+- **Offline Ready:** Cached locally via Service Worker so it works even with no internet connection
+- **Native Mobile Ready:** Architected with shared `Mnshor.Core` + `Mnshor.UI` libraries ready for native **.NET MAUI Blazor Hybrid** Android & iOS apps
 
 ---
 
-## Why Mnshor?
+## Why Mnshor? (Mnshor vs. Cloud PDF Sites)
 
-- **100% In-Memory & Zero Disk I/O**: Sensitive legal, financial, and enterprise documents never leave your device and are never written to temporary folders on disk.
-- **First-Class Arabic (RTL) & Complex Script Shaping**: Built with `SkiaSharp.HarfBuzz` and custom system font/emoji resolvers (`SystemFontResolver`, `EmojiRenderer`) for connected Arabic ligatures, bidirectional (RTL/LTR) layout flow, and color/monochrome vector symbols.
-- **Bilingual Experience (Arabic & English)**: Instant one-click switch between Arabic (`RTL`) and English (`LTR`) interfaces, plus Dark and Light themes.
-- **Built for Large Documents**: Paginated thumbnail views, jump-to-page navigation, and batch range controls designed to handle 100+ page PDFs smoothly.
-- **Execution Telemetry**: Every operation reports exact in-memory execution time in milliseconds (`ms`).
+| Feature | Cloud PDF Sites (iLovePDF, Smallpdf, etc.) | **Mnshor (100% Local WebAssembly)** |
+| :--- | :--- | :--- |
+| **Where Files Are Processed** | Uploaded to remote third-party servers | **100% locally inside your own browser RAM** |
+| **Privacy Guarantee** | Trust-based ("we promise to delete later") | **Verifiable zero-upload** (works in Airplane Mode) |
+| **Upload / Download Wait** | Slow on large files; limited by internet speed | **Instant** — reads directly from local device memory |
+| **File Limits & Paywalls** | Daily task limits, size caps, watermarks | **Free, open-source (MIT), no watermarks, no sign-up** |
+| **Platform Support** | Requires active internet connection | **Windows, macOS, Linux, iOS, Android + Offline PWA** |
+
+### Core Engineering Highlights
+- **100% In-Memory & Zero Cloud Uploads**: Sensitive legal, financial, medical, and enterprise documents never leave your device.
+- **First-Class Arabic (RTL) & Complex Script Shaping**: Powered by `SkiaSharp.HarfBuzz` compiled to WebAssembly with bundled open-source Arabic (`IBM Plex Sans Arabic`, `Amiri`) and signature script fonts loaded lazily on demand.
+- **Bilingual Experience (Arabic & English)**: Instant one-click switch between Arabic (`RTL`) and English (`LTR`) interfaces.
+- **Live Upload & Processing Progress**: Smooth chunked in-memory file loading progress bars across all tools, plus execution telemetry in milliseconds (`ms`).
+- **Lean Initial Boot**: Heavy Office assemblies (`DocumentFormat.OpenXml`, `OfficeIMO`) and fonts load lazily only when you open tools that need them.
 
 ---
 
@@ -63,15 +85,13 @@ On Windows, Mnshor can run either as a lightweight background Windows Service (`
 ## Architecture
 
 ```mermaid
-flowchart LR
-    Launcher["Mnshor.Launcher.exe<br/>(Desktop / Start Menu)"] -->|Probes & Starts| Service["MnshorService<br/>(127.0.0.1:5157)"]
-    Launcher -->|Opens Default Browser| Browser["Browser UI<br/>(Blazor Interactive Server + PDF.js)"]
-    Browser <-->|SignalR 500MB Buffer<br/>In-Memory Streams| Service
-    Service --> PdfEngine["FastPdfEngine<br/>(PDFsharp + SkiaSharp)"]
-    Service --> WordEngine["LocalWordConverter<br/>(OpenXML + HarfBuzz)"]
-    Service --> SheetMdEngine["LocalSpreadsheetMarkdownConverter<br/>(OpenXML + Markdown Layout)"]
-    Service --> PptxEngine["LocalPowerPointConverter<br/>(OfficeIMO + OpenXML + SkiaSharp)"]
-    Service --> ImgEngine["LocalPdfImageConverter<br/>(PDFsharp + SkiaSharp + ZIP)"]
+flowchart TB
+    Browser["Browser / Offline PWA<br/>(Windows, macOS, Linux, iOS, Android)"] --> WasmHost["src/Mnshor<br/>(Blazor WebAssembly PWA + SkiaSharp/HarfBuzz WASM)"]
+    WasmHost --> SharedUI["src/Mnshor.UI<br/>(Shared Razor Class Library: 15 Tool Pages + PDF.js)"]
+    WasmHost --> Core["src/Mnshor.Core<br/>(100% In-Memory C# Engines: PDFsharp, SkiaSharp, OpenXML, OfficeIMO)"]
+    SharedUI --> Core
+    FutureMaui["Future: .NET MAUI Blazor Hybrid<br/>(Native Android & iOS)"] -.reuses 100%.-> SharedUI
+    FutureMaui -.reuses 100%.-> Core
 ```
 
 ### Repository Structure
@@ -80,16 +100,9 @@ flowchart LR
 mnshor/
 ├── Mnshor.sln                                # Solution file (.NET 11)
 ├── src/
-│   ├── Mnshor/                               # Main Blazor Interactive Server & Windows Service host
-│   │   ├── Components/Pages/                 # 15 interactive document tool pages
-│   │   ├── Engines/                          # In-memory PDF, Word, Excel, Markdown, PowerPoint, Image, Font & Emoji engines
-│   │   ├── Models/                           # Options, metadata, and execution result models
-│   │   ├── Services/                         # Bilingual (AR/EN) localization & state management
-│   │   └── wwwroot/                          # Prism CSS theme, PDF.js worker, client interop
-│   └── Mnshor.Launcher/                      # Native Windows tray/desktop launcher executable
-├── installer/
-│   ├── build-msi.ps1                         # Automated test + publish + WiX MSI build script
-│   └── Mnshor.Installer/                     # WiX v4+ installer definition (Package.wxs & Assets)
+│   ├── Mnshor.Core/                          # Platform-agnostic in-memory PDF, Office, Image, Font & Localization engines
+│   ├── Mnshor.UI/                            # Shared Razor Class Library (15 tool pages, layout, Prism CSS, PDF.js)
+│   └── Mnshor/                               # Blazor WebAssembly PWA host (index.html, Service Worker, lazy fonts & assemblies)
 └── tests/
     └── Mnshor.Tests/                         # xUnit test suite covering all processing engines
 ```
@@ -100,8 +113,11 @@ mnshor/
 
 ### Prerequisites
 
-- **[.NET 11.0 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)** (required to build and run from source)
-- **[WiX Toolset v4+](https://wixtoolset.org/)** (optional — only required if building the `.msi` Windows installer)
+- **[.NET 11.0 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)**
+- **`.NET wasm-tools` workload** (required to link native `SkiaSharp` & `HarfBuzz` WebAssembly libraries):
+  ```powershell
+  dotnet workload install wasm-tools
+  ```
 
 ### 1. Clone & Run in Development Mode
 
@@ -112,28 +128,19 @@ cd mnshor
 dotnet run --project src/Mnshor/Mnshor.csproj
 ```
 
-Then open **`http://localhost:5157`** in your browser.
-
 ### 2. Run the Automated Unit Tests
 
-Mnshor includes a comprehensive `xUnit` suite validating PDF merging, splitting, rotation, page removal, reordering, page numbering, quality-preserving compression, AES-256/AES-128 protection & unlocking, metadata sanitization, text/image watermarking, PDF signing, Word (`.docx`) conversion, Excel (`.xlsx`) table pagination, Markdown (`.md`) rendering, bidirectional PowerPoint (`.pptx`) ↔ PDF conversion, and bidirectional PDF ↔ Images conversion:
-
 ```powershell
-dotnet test Mnshor.sln -c Release
+dotnet test tests/Mnshor.Tests/Mnshor.Tests.csproj -c Release
 ```
 
-### 3. Build the Windows MSI Installer
-
-To package a self-contained `win-x64` Windows Service installer (`.msi`):
+### 3. Publish Static WebAssembly PWA Bundle
 
 ```powershell
-# Install WiX CLI & UI extension once if not already installed:
-dotnet tool install --global wix
-wix extension add -g WixToolset.UI.wixext
-
-# Build the MSI package into ./dist/
-.\installer\build-msi.ps1 -Version 0.5.0 -Stage alpha
+dotnet publish src/Mnshor/Mnshor.csproj -c Release -o dist/wasm-publish
 ```
+
+Deploy the contents of `dist/wasm-publish/wwwroot` to any static host (Cloudflare Pages, GitHub Pages, Netlify, Vercel, or Azure Static Web Apps).
 
 ---
 

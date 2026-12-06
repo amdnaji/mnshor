@@ -18,7 +18,46 @@ public class EngineTests
 {
     static EngineTests()
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            RegisterBundledWebFontsForCi();
+        }
         PdfSharp.Fonts.GlobalFontSettings.FontResolver ??= new SystemFontResolver();
+    }
+
+    private static void RegisterBundledWebFontsForCi()
+    {
+        // Locate src/Mnshor/wwwroot/fonts relative to the test assembly output directory
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        string? fontsDir = null;
+        while (dir != null)
+        {
+            var candidate = Path.Combine(dir.FullName, "src", "Mnshor", "wwwroot", "fonts");
+            if (Directory.Exists(candidate))
+            {
+                fontsDir = candidate;
+                break;
+            }
+            dir = dir.Parent;
+        }
+
+        if (fontsDir == null) return;
+
+        void TryRegister(string file, string family, bool isBold = false, bool isArabic = false, bool isSignature = false, bool isMono = false, bool isEmoji = false, string[]? aliases = null)
+        {
+            var path = Path.Combine(fontsDir, file);
+            if (File.Exists(path))
+            {
+                FontAssetRegistry.RegisterFont(family, File.ReadAllBytes(path), isBold: isBold, isArabic: isArabic, isSignature: isSignature, isMono: isMono, isEmoji: isEmoji, aliases: aliases);
+            }
+        }
+
+        TryRegister("IBMPlexSansArabic-Regular.ttf", "IBM Plex Sans Arabic", isArabic: true, aliases: ["Arial", "Segoe UI", "Calibri", "Tahoma", "arial.ttf", "segoeui.ttf"]);
+        TryRegister("IBMPlexSansArabic-Bold.ttf", "IBM Plex Sans Arabic", isBold: true, isArabic: true, aliases: ["Arial", "Segoe UI", "arialbd.ttf", "segoeuib.ttf"]);
+        TryRegister("Amiri-Regular.ttf", "Amiri", isArabic: true, aliases: ["Times New Roman", "times.ttf"]);
+        TryRegister("GreatVibes-Regular.ttf", "Great Vibes", isSignature: true, aliases: ["Segoe Script"]);
+        TryRegister("IBMPlexMono-Regular.ttf", "IBM Plex Mono", isMono: true, aliases: ["Consolas", "Courier New", "consola.ttf"]);
+        TryRegister("NotoEmoji-Regular.ttf", "Noto Emoji", isEmoji: true, aliases: ["Segoe UI Emoji", "seguiemj.ttf"]);
     }
 
     private readonly FastPdfEngine _pdfEngine = new();

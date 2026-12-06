@@ -1,20 +1,26 @@
 <div dir="rtl" align="center">
 
-<img src="src/Mnshor/wwwroot/favicon.svg" alt="شعار مَنشُور" width="88" height="88" />
+<img src="src/Mnshor.UI/wwwroot/favicon.svg" alt="شعار مَنشُور" width="88" height="88" />
 
 # مَنشُور — Mnshor
 
-**محطة معالجة المستندات وملفات الـ PDF فائقة السرعة والمحلية 100% داخل الذاكرة العشوائية**
+### 🔒 خصوصية 100% · ⚡ معالجة محلية بالكامل داخل المتصفح · 🌍 يعمل على جميع الأنظمة
+
+**ملفاتك لا تغادر جهازك أبداً. بدون رفع للسحابة. بدون خوادم. يعمل بالكامل بدون إنترنت.**
 
 [![CI](https://github.com/amdnaji/mnshor/actions/workflows/ci.yml/badge.svg)](https://github.com/amdnaji/mnshor/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/amdnaji/mnshor?include_prereleases&label=Release)](https://github.com/amdnaji/mnshor/releases)
-[![Version](https://img.shields.io/badge/Version-0.8.0--alpha-D4A359)](#)
+[![Deploy to GitHub Pages](https://github.com/amdnaji/mnshor/actions/workflows/release.yml/badge.svg)](https://github.com/amdnaji/mnshor/actions/workflows/release.yml)
+[![Version](https://img.shields.io/badge/Version-0.9.0--alpha-D4A359)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![.NET 11.0](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Cross--Platform%20Web-0078D6)](#طريقة-التشغيل-والبناء-من-المصدر)
-[![Privacy](https://img.shields.io/badge/Privacy-100%25%20In--Memory%20%7C%20Zero%20Cloud-059669)](#لماذا-منشور)
+[![.NET 11.0 WASM](https://img.shields.io/badge/.NET%2011.0-Blazor%20WebAssembly-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
+[![Platform](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20iOS%20%7C%20Android-0078D6)](#يعمل-على-جميع-الأنظمة)
+[![Privacy](https://img.shields.io/badge/Privacy-100%25%20Local%20%7C%20Zero%20Uploads%20%7C%20Offline%20PWA-059669)](#لماذا-منشور)
 
 **[English](README.md)** · **[العربية (Arabic)](README.ar.md)**
+
+<br />
+
+<img src="assets/mnshor-preview.png" alt="مَنشُور — محطة معالجة PDF والمستندات المحلية والخاصة 100%" width="900" />
 
 </div>
 
@@ -22,21 +28,37 @@
 
 <div dir="rtl">
 
-## نبذة عن المشروع
+> [!IMPORTANT]
+> **🛡️ خصوصية يمكن التحقق منها بنفسك (صفر رفع للسحابة):**
+> افتح تبويب **Network** في أدوات المطور بالمتصفح (أو فعّل **وضع الطيران** بعد أول زيارة) وجرّب معالجة أي ملف PDF أو Word أو Excel أو PowerPoint أو صور. **لن يُرسل بايت واحد إلى أي خادم خارجي.** جميع العمليات تُنفَّذ **محلياً 100% في ذاكرة متصفحك** عبر تقنية WebAssembly.
 
-**مَنشُور (Mnshor)** هو منصة مفتوحة المصدر وعالية الأداء لمعالجة ملفات الـ PDF والمستندات المكتبية، صُممت لتعمل **محلياً بنسبة 100% داخل جهازك**. تتم جميع العمليات—من دمج وتقسيم وتدوير وترقيم الصفحات وتوقيع وإضافة العلامات المائية وتنظيف البيانات الوصفية، إلى التحويل الثنائي بين PDF والصور (`JPG`/`PNG`/`WebP`)، وتحويل ملفات Word (`.docx`) و Excel (`.xlsx`) و Markdown (`.md`) و PowerPoint (`.pptx`)—**بشكل كامل داخل الذاكرة العشوائية (`MemoryStream` / RAM)** دون رفع أي ملف إلى السحابة ودون كتابة أي ملفات مؤقتة على القرص الصلب.
+## يعمل على جميع الأنظمة
 
-على نظام Windows، يمكن تشغيل **مَنشُور** كخدمة خلفية خفيفة (`MnshorService` تعمل حصرياً على العنوان المحلي `http://127.0.0.1:5157`) مع مشغّل فوري لسطح المكتب (`Mnshor.Launcher.exe`)، أو تشغيله مباشرةً كتطبيق ويب محلي مبني على `.NET 11`.
+لا حاجة لتحميل مثبتات أو برامج ثقيلة — افتح **مَنشُور** مباشرةً في أي متصفح حديث أو ثبّته كتطبيق ويب يعمل دون إنترنت (**Offline PWA**):
+
+- **أجهزة سطح المكتب:** Windows و macOS و Linux (Chrome، Edge، Safari، Firefox)
+- **الهواتف والأجهزة اللوحية:** iOS (آيفون / آيباد) و Android
+- **يعمل بدون إنترنت:** يُحفظ محلياً في المتصفح عبر Service Worker ليعمل فوراً حتى في وضع الطيران
+- **جاهز لتطبيقات الجوال الأصلية:** مبني ببنية مشتركة (`Mnshor.Core` + `Mnshor.UI`) جاهزة لتطبيقات **.NET MAUI** الأصلية على Android و iOS
 
 ---
 
-## لماذا مَنشُور؟
+## لماذا مَنشُور؟ (مقارنة بمواقع الـ PDF السحابية)
 
-- **معالجة 100% في الذاكرة العشوائية (Zero Disk I/O)**: مستنداتك الحساسة (القانونية، المالية، والإدارية) لا تغادر جهازك إطلاقاً ولا تُحفظ في مجلدات مؤقتة على القرص.
-- **دعم متقدم للغة العربية (`RTL`) وتشكيل الحروف**: يعتمد على محرك `SkiaSharp.HarfBuzz` لربط الحروف العربية بدقة عالية، مع دعم كامل لاتجاه النص الثنائي (`RTL` / `LTR`) والرموز التعبيرية (Emoji) والخطوط النظامية.
-- **واجهة ثنائية اللغة (عربي / إنجليزي)**: تبديل فوري بين العربية والإنجليزية بنقرة واحدة، مع دعم الوضع الليلي (Dark) والنهاري (Light).
-- **مُحسَّن للمستندات الضخمة (100+ صفحة)**: تقسيم صفحات المعاينة، الانتقال السريع لصفحة محددة، وأدوات تحكم دفعي بالنطاقات لمعالجة الملفات الكبيرة بسلاسة.
-- **مؤشر زمن التنفيذ اللحظي**: تعرض كل عملية الزمن الفعلي المستغرق داخل الذاكرة بالملي ثانية (`ms`).
+| الميزة | المواقع السحابية (iLovePDF وغيرها) | **مَنشُور (محلي 100% عبر WebAssembly)** |
+| :--- | :--- | :--- |
+| **مكان معالجة الملفات** | تُرفع إلى خوادم خارجية | **محلياً 100% داخل ذاكرة متصفحك فقط** |
+| **ضمان الخصوصية** | وعود فقط بالحذف لاحقاً | **خصوصية مُثبتة — صفر بايت يُرفع للإنترنت** |
+| **سرعة الرفع والتحميل** | بطيئة مع الملفات الكبيرة وتعتمد على الإنترنت | **فورية** — قراءة مباشرة من ذاكرة جهازك |
+| **القيود والاشتراكات** | حدود يومية، قيود حجم، علامات مائية | **مجاني، مفتوح المصدر (MIT)، بلا قيود أو تسجيل** |
+| **دعم الأنظمة** | يتطلب اتصالاً دائماً بالإنترنت | **Windows / macOS / Linux / iOS / Android + يعمل بدون إنترنت** |
+
+### أبرز المزايا الهندسية
+- **معالجة 100% في الذاكرة العشوائية (Zero Cloud Uploads)**: مستنداتك الحساسة (القانونية، المالية، والطبية) لا تغادر جهازك إطلاقاً.
+- **دعم متقدم للغة العربية (`RTL`) وتشكيل الحروف**: يعمل بمحرك `SkiaSharp.HarfBuzz` داخل المتصفح مع خطوط عربية مفتوحة المصدر (`IBM Plex Sans Arabic`، `Amiri`) وخطوط توقيع تُحمَّل عند الحاجة فقط.
+- **واجهة ثنائية اللغة (عربي / إنجليزي)**: تبديل فوري بين العربية والإنجليزية بنقرة واحدة.
+- **شريط تقدّم لحظي للتحميل والمعالجة**: مؤشر تقدّم حقيقي أثناء قراءة الملفات في جميع الأدوات مع عرض زمن التنفيذ بالملي ثانية (`ms`).
+- **تحميل ذكي عند الطلب (Lazy Loading)**: مكتبات Office (`DocumentFormat.OpenXml`، `OfficeIMO`) والخطوط لا تُحمَّل إلا عند فتح الأداة التي تحتاجها.
 
 ---
 
@@ -70,16 +92,9 @@
 mnshor/
 ├── Mnshor.sln                                # ملف الحل البرمجي (.NET 11)
 ├── src/
-│   ├── Mnshor/                               # تطبيق الويب المحلي (Blazor Interactive Server) وخدمة Windows
-│   │   ├── Components/Pages/                 # واجهات الأدوات الـ 15 التفاعلية
-│   │   ├── Engines/                          # محركات المعالجة في الذاكرة (PDF, Word, Excel, Markdown, PowerPoint, Images, Fonts)
-│   │   ├── Models/                           # نماذج البيانات والخيارات ونتائج التنفيذ
-│   │   ├── Services/                         # نظام الترجمة الفوري (عربي / إنجليزي) وإدارة الحالة
-│   │   └── wwwroot/                          # التصميم (Prism CSS) ومحرك المعاينة PDF.js
-│   └── Mnshor.Launcher/                      # المشغّل المكتبي لنظام Windows (يبدأ الخدمة ويفتح المتصفح)
-├── installer/
-│   ├── build-msi.ps1                         # سكربت أتمتة الاختبار والنشر وبناء حزمة التثبيت MSI
-│   └── Mnshor.Installer/                     # إعدادات المثبّت المبني على WiX v4+
+│   ├── Mnshor.Core/                          # محركات المعالجة في الذاكرة (PDF, Word, Excel, Markdown, PowerPoint, Images, Fonts)
+│   ├── Mnshor.UI/                            # مكتبة واجهات Razor المشتركة (15+ أداة، Prism CSS، PDF.js) — جاهزة لـ MAUI
+│   └── Mnshor/                               # تطبيق Blazor WebAssembly PWA (يعمل 100% في المتصفح وبدون إنترنت)
 └── tests/
     └── Mnshor.Tests/                         # اختبارات الوحدة الشاملة (xUnit) لجميع المحركات
 ```

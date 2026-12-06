@@ -1,0 +1,36 @@
+@inject LocalizationState Loc
+
+@if (State is { IsUploading: true })
+{
+    <div class="mnshor-loading-card" role="status" aria-live="polite">
+        <div class="mnshor-spinner"></div>
+        <div style="font-weight: 700; font-size: 1rem; color: var(--text-primary); word-break: break-word; max-width: 100%;">
+            @State.FileName
+            @if (State.TotalFiles > 1)
+            {
+                <span style="font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-inline-start: 0.45rem;">
+                    (@State.FileIndex / @State.TotalFiles)
+                </span>
+            }
+        </div>
+        <div style="font-size: 0.88rem; color: var(--text-secondary);">
+            @(string.IsNullOrWhiteSpace(StatusText)
+                ? (Loc.IsRtl ? "جارٍ قراءة الملف في ذاكرة المتصفح..." : "Loading file into browser memory...")
+                : StatusText)
+        </div>
+        <div class="mnshor-progress-wrap" style="max-width: 380px; width: 100%;">
+            <div class="mnshor-progress-header">
+                <span>@State.FormattedTransferred</span>
+                <span>@State.Percent%</span>
+            </div>
+            <div class="mnshor-progress-track">
+                <div class="mnshor-progress-fill" style="width: @(State.Percent)%;"></div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public FileUploadProgressState? State { get; set; }
+    [Parameter] public string? StatusText { get; set; }
+}

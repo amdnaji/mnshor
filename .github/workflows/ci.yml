@@ -10,8 +10,8 @@ on:
 
 jobs:
   build-and-test:
-    name: Build & Test (.NET 11.0)
-    runs-on: windows-latest
+    name: Build, Test & WASM Publish (.NET 11.0)
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -21,11 +21,14 @@ jobs:
         with:
           dotnet-version: '11.0.x'
 
+      - name: Install wasm-tools workload
+        run: dotnet workload install wasm-tools
+
       - name: Restore dependencies
         run: dotnet restore Mnshor.sln
 
-      - name: Build solution
-        run: dotnet build Mnshor.sln -c Release --no-restore
+      - name: Run unit tests (Mnshor.Core)
+        run: dotnet test tests/Mnshor.Tests/Mnshor.Tests.csproj -c Release --verbosity normal
 
-      - name: Run unit tests
-        run: dotnet test Mnshor.sln -c Release --no-build --verbosity normal
+      - name: Publish Blazor WebAssembly PWA
+        run: dotnet publish src/Mnshor/Mnshor.csproj -c Release -o artifacts/wasm-publish
