@@ -643,3 +643,49 @@ window.mnshor.closePdfForImages = async function () {
         try { await task.destroy(); } catch { }
     }
 };
+
+// =========================================================================
+// PWA Install Prompt Helper (Android Chrome / Desktop Edge & Chrome / iOS)
+// =========================================================================
+window.mnshor._deferredInstallPrompt = null;
+window.mnshor._pwaDotNetRef = null;
+
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    window.mnshor._deferredInstallPrompt = e;
+    if (window.mnshor._pwaDotNetRef) {
+        window.mnshor._pwaDotNetRef.invokeMethodAsync('OnPwaInstallAvailable').catch(() => { });
+    }
+});
+
+window.addEventListener('appinstalled', () => {
+    window.mnshor._deferredInstallPrompt = null;
+    if (window.mnshor._pwaDotNetRef) {
+        window.mnshor._pwaDotNetRef.invokeMethodAsync('OnPwaInstalled').catch(() => { });
+    }
+});
+
+window.mnshor.initPwaInstall = function (dotNetRef) {
+    window.mnshor._pwaDotNetRef = dotNetRef;
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+        || window.navigator.standalone === true;
+    const ua = navigator.userAgent || '';
+    const isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+    return {
+        canInstall: !isStandalone && window.mnshor._deferredInstallPrompt !== null,
+        isIosInstallable: !isStandalone && isIos,
+        isStandalone: isStandalone
+    };
+};
+
+window.mnshor.triggerPwaInstall = async function () {
+    const promptEvent = window.mnshor._deferredInstallPrompt;
+    if (!promptEvent) return false;
+    promptEvent.prompt();
+    const choice = await promptEvent.userChoice;
+    if (choice && choice.outcome === 'accepted') {
+        window.mnshor._deferredInstallPrompt = null;
+        return true;
+    }
+    return false;
+};

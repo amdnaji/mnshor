@@ -23,6 +23,18 @@
                 <span>@Loc["SecurityBadge"]</span>
             </span>
 
+            @if (canInstallPwa || isIosInstallable)
+            {
+                <button type="button" class="btn-lang" @onclick="InstallAppAsync" style="border-color: var(--success-border); color: var(--success); background: var(--success-surface);">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    <span>@(Loc.IsRtl ? "تثبيت التطبيق" : "Install App")</span>
+                </button>
+            }
+
             <button type="button" class="btn-lang" @onclick="ToggleLang">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="10"></circle>
@@ -34,12 +46,36 @@
         </div>
     </header>
 
+    @if (showIosInstallTip)
+    {
+        <div style="background: var(--success-surface); border-bottom: 1px solid var(--success-border); color: var(--success); padding: 0.65rem 1rem; font-size: 0.85rem; display: flex; align-items: center; justify-content: center; gap: 0.75rem; text-align: center;">
+            <span>
+                @(Loc.IsRtl
+                    ? "لتثبيت منشور على iPhone/iPad: اضغط زر المشاركة (↑) ثم اختر «إضافة إلى الشاشة الرئيسية»."
+                    : "To install Mnshor on iPhone/iPad: tap Share (↑) then select \"Add to Home Screen\".")
+            </span>
+            <button type="button" @onclick="() => showIosInstallTip = false" style="background: transparent; border: none; color: inherit; font-weight: 700; cursor: pointer; font-size: 1rem;">✕</button>
+        </div>
+    }
+
     <main class="mnshor-container">
         @Body
     </main>
 </div>
 
 @code {
+    private bool canInstallPwa;
+    private bool isIosInstallable;
+    private bool showIosInstallTip;
+    private DotNetObjectReference<MainLayout>? _dotNetRef;
+
+    private sealed class PwaInitResult
+    {
+        public bool CanInstall { get; set; }
+        public bool IsIosInstallable { get; set; }
+        public bool IsStandalone { get; set; }
+    }
+
     protected override void OnInitialized()
     {
         Loc.OnChange += StateHasChanged;
@@ -50,6 +86,54 @@
         if (firstRender)
         {
             await JS.InvokeVoidAsync("mnshor.setDocumentDirection", Loc.Direction);
+            try
+            {
+                _dotNetRef = DotNetObjectReference.Create(this);
+                var status = await JS.InvokeAsync<PwaInitResult>("mnshor.initPwaInstall", _dotNetRef);
+                if (status != null)
+                {
+                    canInstallPwa = status.CanInstall;
+                    isIosInstallable = status.IsIosInstallable;
+                    StateHasChanged();
+                }
+            }
+            catch { }
+        }
+    }
+
+    [JSInvokable]
+    public void OnPwaInstallAvailable()
+    {
+        canInstallPwa = true;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnPwaInstalled()
+    {
+        canInstallPwa = false;
+        isIosInstallable = false;
+        showIosInstallTip = false;
+        StateHasChanged();
+    }
+
+    private async Task InstallAppAsync()
+    {
+        if (canInstallPwa)
+        {
+            try
+            {
+                bool accepted = await JS.InvokeAsync<bool>("mnshor.triggerPwaInstall");
+                if (accepted)
+                {
+                    canInstallPwa = false;
+                }
+            }
+            catch { }
+        }
+        else if (isIosInstallable)
+        {
+            showIosInstallTip = !showIosInstallTip;
         }
     }
 
@@ -62,5 +146,6 @@
     public void Dispose()
     {
         Loc.OnChange -= StateHasChanged;
+        _dotNetRef?.Dispose();
     }
 }
