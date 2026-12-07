@@ -1,0 +1,135 @@
+@page "/privacy"
+@page "/privacy-policy"
+@inject LocalizationState Loc
+@implements IDisposable
+
+<PageTitle>@(Loc.IsRtl ? "الخصوصية وأمان البيانات - مَنشُور" : "Privacy & Data Security - Mnshor")</PageTitle>
+
+<a href="./" class="back-link">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+    </svg>
+    <span>@Loc["BackToTools"]</span>
+</a>
+
+<div class="panel-card" style="max-width: 860px; margin: 0 auto;">
+    <div class="panel-header" style="margin-bottom: 1.5rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border-subtle);">
+        <div>
+            <div style="display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.75rem; border-radius: 999px; background: var(--success-surface); border: 1px solid var(--success-border); color: var(--success); font-size: 0.8rem; font-weight: 600; margin-bottom: 0.75rem;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+                <span>@(Loc.IsRtl ? "صفر رفع للسحابة · معالجة محلية 100%" : "Zero Cloud Uploads · 100% Local Processing")</span>
+            </div>
+            <h1 class="panel-title">@(Loc.IsRtl ? "سياسة الخصوصية وأمان البيانات" : "Privacy & Data Security")</h1>
+            <p class="panel-desc">
+                @(Loc.IsRtl
+                    ? "في مَنشُور، الخصوصية ليست مجرد وعد — بل هي طريقة بناء التطبيق نفسه. ملفاتك لا تغادر جهازك أبداً."
+                    : "At Mnshor, privacy is not a policy promise — it is enforced by our architecture. Your files never leave your device.")
+            </p>
+        </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 1.5rem; color: var(--text-secondary); line-height: 1.7; font-size: 0.95rem;">
+        @if (Loc.IsRtl)
+        {
+            <section>
+                <h2 style="font-size: 1.12rem; color: var(--text-primary); margin: 0 0 0.5rem 0;">1. ملفاتك لا تُرفع إلى أي خادم أبداً</h2>
+                <p style="margin: 0;">
+                    يعمل <strong>مَنشُور</strong> بالكامل داخل متصفحك باستخدام تقنية <strong>WebAssembly</strong>. جميع عمليات دمج وتقسيم وضغط وتوقيع وتشفير ملفات PDF، وتحويل Word وExcel وPowerPoint وMarkdown والصور، تُنفَّذ <strong>محلياً 100% في الذاكرة العشوائية (RAM)</strong> لجهازك. لا يوجد خادم خلفي يستقبل أو يخزن أو يطّلع على أي مستند.
+                </p>
+            </section>
+
+            <section>
+                <h2 style="font-size: 1.12rem; color: var(--text-primary); margin: 0 0 0.5rem 0;">2. البيانات التي نجمعها: لا شيء</h2>
+                <ul style="margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.35rem;">
+                    <li><strong>لا محتوى ملفات ولا أسماء ملفات:</strong> لا يتم إرسال أي بايت من مستنداتك عبر الإنترنت.</li>
+                    <li><strong>لا حسابات ولا تسجيل دخول:</strong> استخدم جميع الأدوات مباشرة دون بريد إلكتروني أو معلومات شخصية.</li>
+                    <li><strong>لا ملفات تعريف ارتباط تتبعية (Tracking Cookies) ولا إعلانات:</strong> لا نستخدم أدوات تتبع إعلانية أو ملفات تعريف سلوكية.</li>
+                    <li><strong>لا تخزين مؤقت للمستندات على القرص:</strong> تبقى المستندات في الذاكرة فقط وتُمسح تلقائياً بمجرد إغلاق التبويب أو تحديث الصفحة.</li>
+                </ul>
+            </section>
+
+            <section>
+                <h2 style="font-size: 1.12rem; color: var(--text-primary); margin: 0 0 0.5rem 0;">3. كيف تتحقق من الخصوصية بنفسك؟</h2>
+                <p style="margin: 0 0 0.5rem 0;">لا نطلب منك الثقة العمياء — يمكنك إثبات ذلك في ثوانٍ:</p>
+                <ol style="margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.35rem;">
+                    <li>افتح أدوات المطور في المتصفح (<strong>DevTools → Network</strong>) ثم قم بمعالجة أي ملف PDF — ستلاحظ عدم إرسال أي طلب رفع للإنترنت.</li>
+                    <li>بعد أول زيارة، افصل الإنترنت أو فعّل <strong>وضع الطيران (Airplane Mode)</strong> وجرّب الأدوات — ستعمل بالكامل دون اتصال.</li>
+                    <li>يمكنك مراجعة الكود المصدري الكامل المفتوح برخصة MIT على <a href="https://github.com/amdnaji/mnshor" target="_blank" rel="noopener noreferrer" style="color: var(--brand-primary); font-weight: 600;">GitHub</a>.</li>
+                </ol>
+            </section>
+
+            <section>
+                <h2 style="font-size: 1.12rem; color: var(--text-primary); margin: 0 0 0.5rem 0;">4. التخزين المحلي في المتصفح (Offline PWA)</h2>
+                <p style="margin: 0;">
+                    يستخدم مَنشُور ذاكرة التخزين المؤقت للتطبيقات (<strong>Service Worker Cache</strong>) لحفظ ملفات البرنامج الثابتة (مثل محرك WebAssembly والخطوط) فقط، بهدف تسريع التحميل وتمكين العمل بدون إنترنت. لا يتم حفظ أي مستند من مستنداتك في هذه الذاكرة.
+                </p>
+            </section>
+
+            <section>
+                <h2 style="font-size: 1.12rem; color: var(--text-primary); margin: 0 0 0.5rem 0;">5. الاستضافة الثابتة والشفافية</h2>
+                <p style="margin: 0;">
+                    تُستضاف ملفات التطبيق الثابتة على GitHub Pages لتسليم واجهة البرنامج فقط إلى متصفحك. بمجرد تحميل التطبيق، تتم جميع عمليات معالجة المستندات على معالج وذاكرة جهازك حصرياً. لأي استفسار أو ملاحظة أمنية، تواصل معنا عبر <a href="https://github.com/amdnaji/mnshor/issues" target="_blank" rel="noopener noreferrer" style="color: var(--brand-primary); font-weight: 600;">GitHub Issues</a> أو <a href="https://x.com/mnshor_ai" target="_blank" rel="noopener noreferrer" style="color: var(--brand-primary); font-weight: 600;">X (@@mnshor_ai)</a>.
+                </p>
+            </section>
+        }
+        else
+        {
+            <section>
+                <h2 style="font-size: 1.12rem; color: var(--text-primary); margin: 0 0 0.5rem 0;">1. Your Files Never Leave Your Device</h2>
+                <p style="margin: 0;">
+                    <strong>Mnshor</strong> runs entirely inside your web browser using <strong>WebAssembly</strong>. Every operation — merging, splitting, rotating, compressing, watermarking, signing, encrypting/unlocking PDFs, or converting Word, Excel, PowerPoint, Markdown, and images — executes <strong>100% locally in your device's RAM</strong>. There is no backend server that receives, processes, or stores your documents.
+                </p>
+            </section>
+
+            <section>
+                <h2 style="font-size: 1.12rem; color: var(--text-primary); margin: 0 0 0.5rem 0;">2. What Data We Collect: None</h2>
+                <ul style="margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.35rem;">
+                    <li><strong>Zero file uploads or metadata collection:</strong> Not a single byte of your documents or filenames is transmitted over the network.</li>
+                    <li><strong>No accounts or sign-up required:</strong> Use all tools immediately without providing an email address or personal details.</li>
+                    <li><strong>No tracking cookies or ads:</strong> Mnshor does not embed third-party ad trackers or behavioral profiling cookies.</li>
+                    <li><strong>Zero persistent document storage:</strong> Files exist only in temporary browser memory (`MemoryStream`) and are cleared automatically when you reset, refresh, or close the tab.</li>
+                </ul>
+            </section>
+
+            <section>
+                <h2 style="font-size: 1.12rem; color: var(--text-primary); margin: 0 0 0.5rem 0;">3. Don't Just Trust Us — Verify It Yourself</h2>
+                <p style="margin: 0 0 0.5rem 0;">You can independently verify our zero-upload guarantee in seconds:</p>
+                <ol style="margin: 0; padding-inline-start: 1.25rem; display: flex; flex-direction: column; gap: 0.35rem;">
+                    <li>Open your browser's <strong>DevTools → Network</strong> tab and process any document — zero bytes of your file are sent to any server.</li>
+                    <li>After your first visit, turn on <strong>Airplane Mode / Offline mode</strong> and run PDF tools — Mnshor continues working completely offline.</li>
+                    <li>Audit the complete open-source codebase (MIT License) at any time on <a href="https://github.com/amdnaji/mnshor" target="_blank" rel="noopener noreferrer" style="color: var(--brand-primary); font-weight: 600;">GitHub</a>.</li>
+                </ol>
+            </section>
+
+            <section>
+                <h2 style="font-size: 1.12rem; color: var(--text-primary); margin: 0 0 0.5rem 0;">4. Browser Cache &amp; Offline PWA Storage</h2>
+                <p style="margin: 0;">
+                    Mnshor uses the browser's <strong>Service Worker Cache</strong> strictly to store static application assets (WebAssembly runtime, UI stylesheets, and open-source fonts) so the app loads quickly and works offline. Your personal documents are never stored in browser caches or databases.
+                </p>
+            </section>
+
+            <section>
+                <h2 style="font-size: 1.12rem; color: var(--text-primary); margin: 0 0 0.5rem 0;">5. Static Hosting &amp; Contact</h2>
+                <p style="margin: 0;">
+                    Static application files are delivered via GitHub Pages solely to load the web app into your browser. Once loaded, all document processing happens strictly on your local CPU and RAM. For security or privacy questions, reach out via <a href="https://github.com/amdnaji/mnshor/issues" target="_blank" rel="noopener noreferrer" style="color: var(--brand-primary); font-weight: 600;">GitHub Issues</a> or <a href="https://x.com/mnshor_ai" target="_blank" rel="noopener noreferrer" style="color: var(--brand-primary); font-weight: 600;">X (@@mnshor_ai)</a>.
+                </p>
+            </section>
+        }
+    </div>
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Loc.OnChange += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        Loc.OnChange -= StateHasChanged;
+    }
+}
