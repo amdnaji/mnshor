@@ -240,9 +240,17 @@ h1:focus {
 }
 
 /* Container */
+.mnshor-app {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+}
+
 .mnshor-container {
-    max-width: 1040px;
-    margin: 2.5rem auto 4rem auto;
+    max-width: 1080px;
+    width: 100%;
+    flex: 1 0 auto;
+    margin: 2.25rem auto 3.5rem auto;
     padding: 0 1.5rem;
 }
 
@@ -278,14 +286,21 @@ h1:focus {
     line-height: 1.6;
 }
 
-/* Tools Grid */
+/* Tools Grid (Compact Cards) */
 .tools-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 1.5rem;
+    grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+    gap: 1rem;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 640px) {
+    .tools-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 0.75rem;
+    }
+}
+
+@media (max-width: 360px) {
     .tools-grid {
         grid-template-columns: 1fr;
     }
@@ -294,8 +309,8 @@ h1:focus {
 .tool-card {
     background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
-    border-radius: 14px;
-    padding: 1.75rem;
+    border-radius: 13px;
+    padding: 1.15rem 1.2rem;
     text-decoration: none;
     color: inherit;
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
@@ -311,22 +326,23 @@ h1:focus {
 }
 
 .tool-icon-wrapper {
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     border-radius: 10px;
     background: var(--brand-surface);
     color: var(--brand-primary);
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-bottom: 1.25rem;
+    margin-bottom: 0.85rem;
 }
 
 .tool-title {
-    font-size: 1.2rem;
+    font-size: 1.02rem;
     font-weight: 600;
     color: var(--text-primary);
-    margin: 0 0 0.5rem 0;
+    margin: 0 0 0.65rem 0;
+    line-height: 1.35;
 }
 
 .tool-desc {
@@ -338,13 +354,133 @@ h1:focus {
 }
 
 .tool-cta {
-    margin-top: 1.5rem;
+    margin-top: auto;
     font-weight: 600;
-    font-size: 0.88rem;
+    font-size: 0.84rem;
     color: var(--brand-primary);
     display: flex;
     align-items: center;
+    gap: 0.35rem;
+}
+
+/* Site Footer */
+.mnshor-footer {
+    background: var(--bg-surface);
+    border-top: 1px solid var(--border-subtle);
+    margin-top: auto;
+    padding: 2.5rem 1.5rem 1.75rem 1.5rem;
+}
+
+.mnshor-footer-inner {
+    max-width: 1080px;
+    margin: 0 auto;
+}
+
+.mnshor-footer-grid {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr 1fr;
+    gap: 2.25rem;
+    padding-bottom: 1.75rem;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.mnshor-footer-tagline {
+    color: var(--text-secondary);
+    font-size: 0.88rem;
+    line-height: 1.6;
+    margin: 0 0 1.1rem 0;
+    max-width: 340px;
+}
+
+.mnshor-footer-socials {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.mnshor-social-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.42rem 0.85rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-page);
+    color: var(--text-primary);
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: all 0.15s ease;
+}
+
+.mnshor-social-btn:hover {
+    border-color: var(--brand-primary);
+    color: var(--brand-primary);
+    background: var(--brand-surface);
+}
+
+.mnshor-footer-heading {
+    font-size: 0.85rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-primary);
+    margin: 0 0 0.85rem 0;
+}
+
+.mnshor-footer-links {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.mnshor-footer-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+    font-size: 0.88rem;
+    transition: color 0.15s ease;
+}
+
+.mnshor-footer-links a:hover {
+    color: var(--brand-primary);
+}
+
+.mnshor-footer-bottom {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding-top: 1.25rem;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+}
+
+.mnshor-footer-privacy-note {
+    display: inline-flex;
+    align-items: center;
     gap: 0.4rem;
+    color: var(--success);
+    font-weight: 600;
+}
+
+@media (max-width: 768px) {
+    .mnshor-footer {
+        padding: 2rem 1rem 1.5rem 1rem;
+    }
+
+    .mnshor-footer-grid {
+        grid-template-columns: 1fr;
+        gap: 1.5rem;
+    }
+
+    .mnshor-footer-bottom {
+        flex-direction: column;
+        align-items: flex-start;
+    }
 }
 
 /* Content Panel */
