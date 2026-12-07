@@ -401,14 +401,13 @@ h1:focus {
 .mnshor-social-btn {
     display: inline-flex;
     align-items: center;
-    gap: 0.45rem;
-    padding: 0.42rem 0.85rem;
-    border-radius: 8px;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
     border: 1px solid var(--border-subtle);
     background: var(--bg-page);
     color: var(--text-primary);
-    font-size: 0.84rem;
-    font-weight: 600;
     text-decoration: none;
     transition: all 0.15s ease;
 }

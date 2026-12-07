@@ -4,12 +4,70 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Mnshor | منشور - 100% Client-Side PDF &amp; Document Suite</title>
+    <title>Mnshor — 17 Free Private PDF &amp; Document Tools, Zero Uploads</title>
     <base href="/" />
+    <link rel="canonical" href="https://mnshor.ai/" />
+
+    <!-- Primary SEO Meta Tags -->
+    <meta name="title" content="Mnshor — 17 Free Private PDF &amp; Document Tools, Zero Uploads" />
+    <meta name="description" content="Merge, split, compress, sign, watermark, encrypt, and convert PDF, Word, Excel, PowerPoint &amp; images 100% locally in your browser. Free, open-source, no sign-up, works offline." />
+    <meta name="keywords" content="PDF tools, merge PDF, split PDF, compress PDF, sign PDF, Word to PDF, Excel to PDF, PowerPoint to PDF, private PDF, offline PDF, zero upload PDF, Arabic PDF, Mnshor" />
+    <meta name="author" content="Mnshor" />
+    <meta name="robots" content="index, follow" />
+
+    <!-- Open Graph / LinkedIn / WhatsApp / Discord / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Mnshor" />
+    <meta property="og:url" content="https://mnshor.ai/" />
+    <meta property="og:title" content="Mnshor — 17 Free Private PDF &amp; Document Tools, Zero Uploads" />
+    <meta property="og:description" content="Merge, split, compress, sign, watermark, encrypt, and convert PDF, Word, Excel, PowerPoint &amp; images 100% locally in your browser. Free, open-source, no sign-up, works offline." />
+    <meta property="og:image" content="https://mnshor.ai/images/og-banner.png" />
+    <meta property="og:image:secure_url" content="https://mnshor.ai/images/og-banner.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Mnshor (mnshor.ai) — Every PDF &amp; Document Tool. Nothing Leaves Your Device." />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="ar_SA" />
+
+    <!-- X (Twitter) Summary Large Image Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@mnshor_ai" />
+    <meta name="twitter:creator" content="@mnshor_ai" />
+    <meta name="twitter:url" content="https://mnshor.ai/" />
+    <meta name="twitter:title" content="Mnshor — 17 Free Private PDF &amp; Document Tools, Zero Uploads" />
+    <meta name="twitter:description" content="Merge, split, compress, sign, watermark &amp; convert PDF, Word, Excel, PowerPoint &amp; images 100% locally in your browser. Zero uploads, no sign-up, works offline." />
+    <meta name="twitter:image" content="https://mnshor.ai/images/og-banner.png" />
+    <meta name="twitter:image:alt" content="Mnshor (mnshor.ai) — Every PDF &amp; Document Tool. Nothing Leaves Your Device." />
+
+    <!-- Structured Data (JSON-LD) for Search Engines -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "Mnshor",
+      "alternateName": "مَنشُور",
+      "url": "https://mnshor.ai/",
+      "image": "https://mnshor.ai/images/og-banner.png",
+      "description": "100% browser-local PDF and document processing suite with zero cloud uploads. Merge, split, compress, sign, watermark, encrypt, and convert PDF, Word, Excel, PowerPoint, Markdown, and images offline.",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Any",
+      "browserRequirements": "Requires WebAssembly support",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "sameAs": [
+        "https://github.com/amdnaji/mnshor",
+        "https://x.com/mnshor_ai"
+      ]
+    }
+    </script>
 
     <!-- Cross-Platform PWA Meta Tags (iOS Safari, Android Chrome, Desktop) -->
     <meta name="theme-color" content="#0B1120" />
-    <meta name="description" content="High-speed, 100% browser-local PDF &amp; Office document processing suite with zero cloud uploads." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Mnshor" />
@@ -113,7 +171,14 @@
     <script src="_framework/blazor.webassembly.js"></script>
     <script>
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('service-worker.js');
+            let swRefreshing = false;
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (!swRefreshing) {
+                    swRefreshing = true;
+                    window.location.reload();
+                }
+            });
+            navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' });
         }
     </script>
 </body>
