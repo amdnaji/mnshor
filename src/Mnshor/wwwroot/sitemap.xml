@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://mnshor.ai/</loc><priority>1.0</priority></url>
+  <url><loc>https://mnshor.ai/merge</loc><priority>0.9</priority></url>
+  <url><loc>https://mnshor.ai/split</loc><priority>0.9</priority></url>
+  <url><loc>https://mnshor.ai/compress</loc><priority>0.9</priority></url>
+  <url><loc>https://mnshor.ai/sign</loc><priority>0.9</priority></url>
+  <url><loc>https://mnshor.ai/watermark</loc><priority>0.8</priority></url>
+  <url><loc>https://mnshor.ai/rotate</loc><priority>0.8</priority></url>
+  <url><loc>https://mnshor.ai/remove-pages</loc><priority>0.8</priority></url>
+  <url><loc>https://mnshor.ai/reorder</loc><priority>0.8</priority></url>
+  <url><loc>https://mnshor.ai/metadata</loc><priority>0.8</priority></url>
+  <url><loc>https://mnshor.ai/page-numbers</loc><priority>0.8</priority></url>
+  <url><loc>https://mnshor.ai/word-to-pdf</loc><priority>0.9</priority></url>
+  <url><loc>https://mnshor.ai/excel-markdown-to-pdf</loc><priority>0.8</priority></url>
+  <url><loc>https://mnshor.ai/powerpoint-pdf</loc><priority>0.8</priority></url>
+  <url><loc>https://mnshor.ai/pdf-to-images</loc><priority>0.9</priority></url>
+  <url><loc>https://mnshor.ai/images-to-pdf</loc><priority>0.9</priority></url>
+  <url><loc>https://mnshor.ai/protect</loc><priority>0.8</priority></url>
+  <url><loc>https://mnshor.ai/unlock</loc><priority>0.8</priority></url>
+  <url><loc>https://mnshor.ai/privacy</loc><priority>0.7</priority></url>
+</urlset>
