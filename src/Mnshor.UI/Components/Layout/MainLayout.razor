@@ -150,6 +150,16 @@
     {
         if (firstRender)
         {
+            try
+            {
+                var detectedLang = await JS.InvokeAsync<string>("mnshor.getInitialLanguage");
+                if (!string.IsNullOrWhiteSpace(detectedLang))
+                {
+                    Loc.SetLanguage(detectedLang);
+                }
+            }
+            catch { }
+
             await JS.InvokeVoidAsync("mnshor.setDocumentDirection", Loc.Direction);
             try
             {
@@ -205,6 +215,11 @@
     private async Task ToggleLang()
     {
         Loc.ToggleLanguage();
+        try
+        {
+            await JS.InvokeVoidAsync("mnshor.saveLanguage", Loc.CurrentLanguage);
+        }
+        catch { }
         await JS.InvokeVoidAsync("mnshor.setDocumentDirection", Loc.Direction);
     }
 

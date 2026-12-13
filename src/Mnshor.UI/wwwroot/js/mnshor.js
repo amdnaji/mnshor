@@ -28,6 +28,38 @@ window.mnshor.setDocumentDirection = function (direction) {
     document.documentElement.setAttribute('lang', direction === 'rtl' ? 'ar' : 'en');
 };
 
+window.mnshor.getInitialLanguage = function () {
+    try {
+        const saved = localStorage.getItem('mnshor_lang');
+        if (saved === 'ar' || saved === 'en') {
+            return saved;
+        }
+    } catch { }
+
+    const langs = (navigator.languages && navigator.languages.length > 0)
+        ? navigator.languages
+        : [navigator.language || navigator.userLanguage || 'en'];
+
+    for (const l of langs) {
+        if (typeof l === 'string' && l.toLowerCase().startsWith('ar')) {
+            return 'ar';
+        }
+        if (typeof l === 'string' && l.toLowerCase().startsWith('en')) {
+            return 'en';
+        }
+    }
+
+    return 'en';
+};
+
+window.mnshor.saveLanguage = function (lang) {
+    try {
+        if (lang === 'ar' || lang === 'en') {
+            localStorage.setItem('mnshor_lang', lang);
+        }
+    } catch { }
+};
+
 window.mnshor.toggleFullscreen = function (elementId) {
     const el = document.getElementById(elementId);
     if (!el) return;
