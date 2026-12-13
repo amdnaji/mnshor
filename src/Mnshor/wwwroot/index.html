@@ -4,6 +4,18 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+        (function () {
+            var lang = null;
+            try { lang = localStorage.getItem('mnshor_lang'); } catch (e) { }
+            if (lang !== 'ar' && lang !== 'en') {
+                var navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || 'en').toLowerCase();
+                lang = navLang.indexOf('ar') === 0 ? 'ar' : 'en';
+            }
+            document.documentElement.setAttribute('lang', lang);
+            document.documentElement.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+        })();
+    </script>
     <title>Mnshor | Free Local Open Source PDF Tools, Your Privacy Matters</title>
     <base href="/" />
     <link rel="canonical" href="https://mnshor.ai/" />
@@ -167,7 +179,7 @@
     </div>
 
     <script type="module" src="_content/Mnshor.UI/js/pdf-init.mjs?v=6.5.438"></script>
-    <script src="_content/Mnshor.UI/js/mnshor.js?v=11"></script>
+    <script src="_content/Mnshor.UI/js/mnshor.js?v=12"></script>
     <script src="_framework/blazor.webassembly.js"></script>
     <script>
         if ('serviceWorker' in navigator) {
