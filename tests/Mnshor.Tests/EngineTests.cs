@@ -2268,4 +2268,64 @@ End of report.
             "abc");
         Assert.False(emptyUnlock.Success);
     }
+
+    [Fact]
+    public async Task FastPdfEngine_BlurPdf_ReplacesModifiedPagesAndPreservesPageCount()
+    {
+        var raw = CreateSamplePdf(3, "SensitiveData");
+        var doc = new DocumentItem { FileName = "Confidential.pdf", Data = raw, Size = raw.Length, PageCount = 3 };
+
+        // Create a valid 100x100 PNG image via SkiaSharp to represent a flattened blurred page
+        using var bmp = new SkiaSharp.SKBitmap(100, 100);
+        using (var canvas = new SkiaSharp.SKCanvas(bmp))
+        {
+            canvas.Clear(SkiaSharp.SKColors.White);
+        }
+        using var img = SkiaSharp.SKImage.FromBitmap(bmp);
+        using var encoded = img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 90);
+        var blurredPageBytes = encoded.ToArray();
+
+        var options = new PdfBlurOptions
+        {
+            Regions =
+            [
+                new PdfBlurRegion
+                {
+                    PageNumber = 2,
+                    XPercent = 0.1,
+                    YPercent = 0.2,
+                    WidthPercent = 0.4,
+                    HeightPercent = 0.15,
+                    Mode = PdfBlurMode.GaussianBlur,
+                    Intensity = 18
+                }
+            ],
+            FlattenedPages = new Dictionary<int, byte[]>
+            {
+                [2] = blurredPageBytes
+            }
+        };
+
+        var result = await _pdfEngine.BlurPdfAsync(doc, options);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.NotNull(result.OutputData);
+        Assert.Contains("_blurred_", result.OutputFileName);
+        Assert.Equal(3, _pdfEngine.GetPageCount(result.OutputData));
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_BlurPdf_InvalidInputs_FailSafely()
+    {
+        var emptyDoc = await _pdfEngine.BlurPdfAsync(
+            new DocumentItem { FileName = "Empty.pdf", Data = Array.Empty<byte>() },
+            new PdfBlurOptions());
+        Assert.False(emptyDoc.Success);
+
+        var raw = CreateSamplePdf(1, "Test");
+        var noPages = await _pdfEngine.BlurPdfAsync(
+            new DocumentItem { FileName = "Doc.pdf", Data = raw, Size = raw.Length, PageCount = 1 },
+            new PdfBlurOptions());
+        Assert.False(noPages.Success);
+    }
 }

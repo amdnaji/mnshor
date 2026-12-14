@@ -1,0 +1,236 @@
+@using Mnshor.UI.Services
+@inject LocalizationState Loc
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div class="topbar-search-wrap @(IsOpen ? "is-open" : "")">
+    @if (!IsOpen)
+    {
+        <button type="button"
+                class="topbar-search-trigger"
+                @onclick="OpenAsync"
+                aria-label="@Loc["SearchToolsPlaceholder"]"
+                title="@Loc["SearchToolsPlaceholder"] (@(IsMac ? "⌘K" : "Ctrl+K"))">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <span class="topbar-search-trigger-label">@Loc["SearchBtnLabel"]</span>
+            <kbd class="topbar-search-kbd">@(IsMac ? "⌘K" : "Ctrl K")</kbd>
+        </button>
+    }
+    else
+    {
+        <div class="topbar-search-backdrop" @onclick="CloseAsync" aria-hidden="true"></div>
+
+        <div class="topbar-search-box" role="combobox" aria-expanded="true" aria-haspopup="listbox" @onkeydown="OnKeyDownAsync">
+            <div class="topbar-search-input-shell">
+                <svg class="topbar-search-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+
+                <input id="mnshor-cmd-search-input"
+                       type="text"
+                       class="topbar-search-input"
+                       placeholder="@Loc["SearchToolsPlaceholder"]"
+                       value="@query"
+                       @oninput="OnQueryInput"
+                       autocomplete="off"
+                       spellcheck="false"
+                       aria-label="@Loc["SearchToolsPlaceholder"]" />
+
+                <button type="button"
+                        class="topbar-search-close"
+                        @onclick="CloseOrClearAsync"
+                        aria-label="@(string.IsNullOrEmpty(query) ? Loc["SearchHintClose"] : Loc["SearchClearAria"])"
+                        title="@(string.IsNullOrEmpty(query) ? "Esc" : Loc["SearchClearAria"])">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="topbar-search-dropdown" role="listbox">
+                @if (results.Count == 0)
+                {
+                    <div class="topbar-search-empty">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <span>@Loc["SearchNoResults"]</span>
+                    </div>
+                }
+                else
+                {
+                    <div class="topbar-search-list">
+                        @for (int i = 0; i < results.Count; i++)
+                        {
+                            var item = results[i];
+                            var index = i;
+                            bool isActive = index == selectedIndex;
+
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="@isActive"
+                                    class="topbar-search-item @(isActive ? "active" : "")"
+                                    @onmouseenter="() => selectedIndex = index"
+                                    @onclick="() => NavigateToAsync(item.Route)">
+                                <span class="topbar-search-item-icon" style="background: @item.AccentBg; color: @item.AccentColor;">
+                                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        @((MarkupString)item.IconSvg)
+                                    </svg>
+                                </span>
+                                <span class="topbar-search-item-text">
+                                    <span class="topbar-search-item-title">@Loc[item.TitleKey]</span>
+                                    <span class="topbar-search-item-desc">@Loc[item.DescKey]</span>
+                                </span>
+                                <span class="topbar-search-item-cat">@Loc[item.CategoryKey]</span>
+                            </button>
+                        }
+                    </div>
+                }
+
+                <div class="topbar-search-footer">
+                    <span><kbd>↑</kbd><kbd>↓</kbd> @Loc["SearchHintNavigate"]</span>
+                    <span><kbd>↵</kbd> @Loc["SearchHintOpen"]</span>
+                    <span><kbd>Esc</kbd> @Loc["SearchHintClose"]</span>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+    [Parameter] public bool IsMac { get; set; }
+
+    private string query = string.Empty;
+    private IReadOnlyList<ToolCatalogItem> results = ToolCatalog.All;
+    private int selectedIndex;
+    private bool wasOpen;
+
+    protected override void OnInitialized()
+    {
+        Loc.OnChange += OnLanguageChanged;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (IsOpen && !wasOpen)
+        {
+            query = string.Empty;
+            results = ToolCatalog.All;
+            selectedIndex = 0;
+        }
+        wasOpen = IsOpen;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (IsOpen)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("mnshor.focusElement", "mnshor-cmd-search-input");
+            }
+            catch { }
+        }
+    }
+
+    private void OnLanguageChanged()
+    {
+        results = ToolCatalog.Search(query, Loc);
+        StateHasChanged();
+    }
+
+    private async Task OpenAsync()
+    {
+        IsOpen = true;
+        wasOpen = true;
+        query = string.Empty;
+        results = ToolCatalog.All;
+        selectedIndex = 0;
+        await IsOpenChanged.InvokeAsync(true);
+    }
+
+    private void OnQueryInput(ChangeEventArgs e)
+    {
+        query = e.Value?.ToString() ?? string.Empty;
+        results = ToolCatalog.Search(query, Loc);
+        selectedIndex = 0;
+    }
+
+    private async Task CloseOrClearAsync()
+    {
+        if (!string.IsNullOrEmpty(query))
+        {
+            query = string.Empty;
+            results = ToolCatalog.All;
+            selectedIndex = 0;
+            try
+            {
+                await JS.InvokeVoidAsync("mnshor.focusElement", "mnshor-cmd-search-input");
+            }
+            catch { }
+        }
+        else
+        {
+            await CloseAsync();
+        }
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            await CloseAsync();
+        }
+        else if (e.Key == "ArrowDown")
+        {
+            if (results.Count > 0)
+            {
+                selectedIndex = (selectedIndex + 1) % results.Count;
+            }
+        }
+        else if (e.Key == "ArrowUp")
+        {
+            if (results.Count > 0)
+            {
+                selectedIndex = (selectedIndex - 1 + results.Count) % results.Count;
+            }
+        }
+        else if (e.Key == "Enter")
+        {
+            if (results.Count > 0 && selectedIndex >= 0 && selectedIndex < results.Count)
+            {
+                await NavigateToAsync(results[selectedIndex].Route);
+            }
+        }
+    }
+
+    private async Task NavigateToAsync(string route)
+    {
+        await CloseAsync();
+        Nav.NavigateTo(route);
+    }
+
+    private async Task CloseAsync()
+    {
+        if (IsOpen)
+        {
+            IsOpen = false;
+            wasOpen = false;
+            await IsOpenChanged.InvokeAsync(false);
+        }
+    }
+
+    public void Dispose()
+    {
+        Loc.OnChange -= OnLanguageChanged;
+    }
+}

@@ -721,3 +721,237 @@ window.mnshor.triggerPwaInstall = async function () {
     }
     return false;
 };
+
+
+// =========================================================
+// Ctrl+K Command Search Helpers
+// =========================================================
+window.mnshor._cmdSearchHandler = null;
+
+window.mnshor.isMacPlatform = function () {
+    const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
+    return /mac|iphone|ipad|ipod/i.test(platform);
+};
+
+window.mnshor.initCommandSearch = function (dotNetRef) {
+    if (window.mnshor._cmdSearchHandler) {
+        window.removeEventListener('keydown', window.mnshor._cmdSearchHandler);
+    }
+    window.mnshor._cmdSearchHandler = function (e) {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            if (dotNetRef) {
+                dotNetRef.invokeMethodAsync('ToggleSearchModal').catch(() => { });
+            }
+        }
+    };
+    window.addEventListener('keydown', window.mnshor._cmdSearchHandler);
+};
+
+window.mnshor.disposeCommandSearch = function () {
+    if (window.mnshor._cmdSearchHandler) {
+        window.removeEventListener('keydown', window.mnshor._cmdSearchHandler);
+        window.mnshor._cmdSearchHandler = null;
+    }
+};
+
+window.mnshor.focusElement = function (elementId) {
+    const el = document.getElementById(elementId);
+    if (el && typeof el.focus === 'function') {
+        setTimeout(() => el.focus(), 10);
+    }
+};
+
+
+// =========================================================
+// Blur / Redact PDF Interactive Canvas Helpers
+// =========================================================
+window.mnshor._blurStageState = {};
+
+window.mnshor.initBlurStage = function (stageId, dotNetRef) {
+    window.mnshor.disposeBlurStage(stageId);
+    const stage = document.getElementById(stageId);
+    if (!stage) return;
+
+    let isDrawing = false;
+    let startX = 0;
+    let startY = 0;
+    let marquee = null;
+
+    const getRelPos = (e) => {
+        const rect = stage.getBoundingClientRect();
+        const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+        const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+        return { x, y, width: rect.width, height: rect.height };
+    };
+
+    const onPointerDown = (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        if (e.target && e.target.closest && e.target.closest('.blur-region-box')) return;
+
+        const pos = getRelPos(e);
+        if (pos.width <= 0 || pos.height <= 0) return;
+
+        isDrawing = true;
+        startX = pos.x;
+        startY = pos.y;
+
+        marquee = document.createElement('div');
+        marquee.className = 'blur-draw-marquee';
+        marquee.style.left = startX + 'px';
+        marquee.style.top = startY + 'px';
+        marquee.style.width = '0px';
+        marquee.style.height = '0px';
+        stage.appendChild(marquee);
+
+        if (stage.setPointerCapture) {
+            try { stage.setPointerCapture(e.pointerId); } catch { }
+        }
+        e.preventDefault();
+    };
+
+    const onPointerMove = (e) => {
+        if (!isDrawing || !marquee) return;
+        const pos = getRelPos(e);
+        const left = Math.min(startX, pos.x);
+        const top = Math.min(startY, pos.y);
+        const width = Math.abs(pos.x - startX);
+        const height = Math.abs(pos.y - startY);
+
+        marquee.style.left = left + 'px';
+        marquee.style.top = top + 'px';
+        marquee.style.width = width + 'px';
+        marquee.style.height = height + 'px';
+    };
+
+    const finishDraw = (e) => {
+        if (!isDrawing) return;
+        isDrawing = false;
+        const pos = getRelPos(e);
+
+        if (marquee && marquee.parentNode) {
+            marquee.parentNode.removeChild(marquee);
+        }
+        marquee = null;
+
+        if (stage.releasePointerCapture) {
+            try { stage.releasePointerCapture(e.pointerId); } catch { }
+        }
+
+        const left = Math.min(startX, pos.x);
+        const top = Math.min(startY, pos.y);
+        const width = Math.abs(pos.x - startX);
+        const height = Math.abs(pos.y - startY);
+
+        const xPct = left / pos.width;
+        const yPct = top / pos.height;
+        const wPct = width / pos.width;
+        const hPct = height / pos.height;
+
+        if (wPct >= 0.008 && hPct >= 0.008 && dotNetRef) {
+            dotNetRef.invokeMethodAsync('OnBlurRegionDrawn', xPct, yPct, wPct, hPct).catch(() => { });
+        }
+    };
+
+    stage.addEventListener('pointerdown', onPointerDown);
+    stage.addEventListener('pointermove', onPointerMove);
+    stage.addEventListener('pointerup', finishDraw);
+    stage.addEventListener('pointercancel', finishDraw);
+
+    window.mnshor._blurStageState[stageId] = { stage, onPointerDown, onPointerMove, finishDraw };
+};
+
+window.mnshor.disposeBlurStage = function (stageId) {
+    const state = window.mnshor._blurStageState[stageId];
+    if (!state) return;
+    const { stage, onPointerDown, onPointerMove, finishDraw } = state;
+    stage.removeEventListener('pointerdown', onPointerDown);
+    stage.removeEventListener('pointermove', onPointerMove);
+    stage.removeEventListener('pointerup', finishDraw);
+    stage.removeEventListener('pointercancel', finishDraw);
+    delete window.mnshor._blurStageState[stageId];
+};
+
+window.mnshor.renderBlurredPdfPageBytes = async function (pageNum, regions) {
+    if (!window.mnshor._pdfDoc) {
+        throw new Error('PDF document is not loaded.');
+    }
+
+    const page = await window.mnshor._pdfDoc.getPage(pageNum);
+    const scale = 2.0;
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    // Fill white background before rendering PDF page
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+
+    // Keep an unmodified snapshot of the rendered page for clean blur/pixelate sampling
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = canvas.width;
+    srcCanvas.height = canvas.height;
+    srcCanvas.getContext('2d').drawImage(canvas, 0, 0);
+
+    for (const r of (regions || [])) {
+        const rx = Math.max(0, Math.floor(r.xPercent * canvas.width));
+        const ry = Math.max(0, Math.floor(r.yPercent * canvas.height));
+        const rw = Math.max(1, Math.min(canvas.width - rx, Math.ceil(r.widthPercent * canvas.width)));
+        const rh = Math.max(1, Math.min(canvas.height - ry, Math.ceil(r.heightPercent * canvas.height)));
+        const intensity = Math.max(4, Math.min(48, Number(r.intensity) || 16));
+
+        if (r.mode === 2) {
+            // Blackout (solid redaction bar)
+            ctx.save();
+            ctx.fillStyle = '#0F172A';
+            ctx.fillRect(rx, ry, rw, rh);
+            ctx.restore();
+        } else if (r.mode === 1) {
+            // Pixelate (Mosaic)
+            const blockSize = Math.max(6, Math.round(intensity * 0.9));
+            const smallW = Math.max(1, Math.round(rw / blockSize));
+            const smallH = Math.max(1, Math.round(rh / blockSize));
+
+            const tmp = document.createElement('canvas');
+            tmp.width = smallW;
+            tmp.height = smallH;
+            const tCtx = tmp.getContext('2d');
+            tCtx.imageSmoothingEnabled = true;
+            tCtx.drawImage(srcCanvas, rx, ry, rw, rh, 0, 0, smallW, smallH);
+
+            ctx.save();
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(tmp, 0, 0, smallW, smallH, rx, ry, rw, rh);
+            ctx.restore();
+        } else {
+            // Gaussian Blur (with padding to avoid dark edge bleeding)
+            const pad = Math.ceil(intensity * 2);
+            const sx = Math.max(0, rx - pad);
+            const sy = Math.max(0, ry - pad);
+            const sw = Math.min(canvas.width - sx, rw + pad * 2);
+            const sh = Math.min(canvas.height - sy, rh + pad * 2);
+
+            const tmp = document.createElement('canvas');
+            tmp.width = sw;
+            tmp.height = sh;
+            const tCtx = tmp.getContext('2d');
+            tCtx.filter = `blur(${intensity}px)`;
+            tCtx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(rx, ry, rw, rh);
+            ctx.clip();
+            ctx.drawImage(tmp, sx, sy);
+            ctx.restore();
+        }
+    }
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    const buf = await blob.arrayBuffer();
+    return new Uint8Array(buf);
+};

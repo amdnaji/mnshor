@@ -18,6 +18,7 @@ public interface IPdfEngine
     Task<ExecutionResult> UpdateMetadataAsync(DocumentItem document, PdfMetadataModel metadata, bool sanitizeAll = false);
     Task<ExecutionResult> WatermarkAsync(DocumentItem document, PdfWatermarkOptions options);
     Task<ExecutionResult> SignPdfAsync(DocumentItem document, PdfSignOptions options);
+    Task<ExecutionResult> BlurPdfAsync(DocumentItem document, PdfBlurOptions options);
     Task<ExecutionResult> AddPageNumbersAsync(
         DocumentItem document,
         PdfPageNumberOptions options,

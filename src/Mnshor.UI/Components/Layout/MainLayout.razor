@@ -15,6 +15,8 @@
         </a>
 
         <div class="header-actions">
+            <CommandSearchModal @bind-IsOpen="isSearchOpen" IsMac="isMac" />
+
             @if (canInstallPwa || isIosInstallable)
             {
                 <button type="button" class="btn-lang" @onclick="InstallAppAsync" style="border-color: var(--success-border); color: var(--success); background: var(--success-surface);">
@@ -132,6 +134,8 @@
     private bool canInstallPwa;
     private bool isIosInstallable;
     private bool showIosInstallTip;
+    private bool isSearchOpen;
+    private bool isMac;
     private DotNetObjectReference<MainLayout>? _dotNetRef;
 
     private sealed class PwaInitResult
@@ -164,16 +168,30 @@
             try
             {
                 _dotNetRef = DotNetObjectReference.Create(this);
+                isMac = await JS.InvokeAsync<bool>("mnshor.isMacPlatform");
+                await JS.InvokeVoidAsync("mnshor.initCommandSearch", _dotNetRef);
                 var status = await JS.InvokeAsync<PwaInitResult>("mnshor.initPwaInstall", _dotNetRef);
                 if (status != null)
                 {
                     canInstallPwa = status.CanInstall;
                     isIosInstallable = status.IsIosInstallable;
-                    StateHasChanged();
                 }
+                StateHasChanged();
             }
             catch { }
         }
+    }
+
+    [JSInvokable]
+    public void ToggleSearchModal()
+    {
+        isSearchOpen = !isSearchOpen;
+        StateHasChanged();
+    }
+
+    private void OpenSearchModal()
+    {
+        isSearchOpen = true;
     }
 
     [JSInvokable]
