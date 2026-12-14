@@ -15,6 +15,15 @@
         </a>
 
         <div class="header-actions">
+            <button type="button" class="btn-cmd-search" @onclick="OpenSearchModal" aria-label="@Loc["SearchToolsPlaceholder"]">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <span class="btn-cmd-search-text">@Loc["SearchBtnLabel"]</span>
+                <kbd class="btn-cmd-search-kbd">@(isMac ? "⌘K" : "Ctrl K")</kbd>
+            </button>
+
             @if (canInstallPwa || isIosInstallable)
             {
                 <button type="button" class="btn-lang" @onclick="InstallAppAsync" style="border-color: var(--success-border); color: var(--success); background: var(--success-surface);">
@@ -56,6 +65,8 @@
     <main class="mnshor-container">
         @Body
     </main>
+
+    <CommandSearchModal @bind-IsOpen="isSearchOpen" />
 
     <footer class="mnshor-footer">
         <div class="mnshor-footer-inner">
@@ -132,6 +143,8 @@
     private bool canInstallPwa;
     private bool isIosInstallable;
     private bool showIosInstallTip;
+    private bool isSearchOpen;
+    private bool isMac;
     private DotNetObjectReference<MainLayout>? _dotNetRef;
 
     private sealed class PwaInitResult
@@ -164,16 +177,30 @@
             try
             {
                 _dotNetRef = DotNetObjectReference.Create(this);
+                isMac = await JS.InvokeAsync<bool>("mnshor.isMacPlatform");
+                await JS.InvokeVoidAsync("mnshor.initCommandSearch", _dotNetRef);
                 var status = await JS.InvokeAsync<PwaInitResult>("mnshor.initPwaInstall", _dotNetRef);
                 if (status != null)
                 {
                     canInstallPwa = status.CanInstall;
                     isIosInstallable = status.IsIosInstallable;
-                    StateHasChanged();
                 }
+                StateHasChanged();
             }
             catch { }
         }
+    }
+
+    [JSInvokable]
+    public void ToggleSearchModal()
+    {
+        isSearchOpen = !isSearchOpen;
+        StateHasChanged();
+    }
+
+    private void OpenSearchModal()
+    {
+        isSearchOpen = true;
     }
 
     [JSInvokable]
