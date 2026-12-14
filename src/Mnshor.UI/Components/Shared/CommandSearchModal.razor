@@ -4,82 +4,110 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-@if (IsOpen)
-{
-    <div class="cmd-search-backdrop" @onclick="CloseAsync" role="presentation">
-        <div class="cmd-search-dialog"
-             role="dialog"
-             aria-modal="true"
-             aria-label="@Loc["SearchToolsPlaceholder"]"
-             @onclick:stopPropagation="true"
-             @onkeydown="OnKeyDownAsync">
+<div class="topbar-search-wrap @(IsOpen ? "is-open" : "")">
+    @if (!IsOpen)
+    {
+        <button type="button"
+                class="topbar-search-trigger"
+                @onclick="OpenAsync"
+                aria-label="@Loc["SearchToolsPlaceholder"]"
+                title="@Loc["SearchToolsPlaceholder"] (@(IsMac ? "⌘K" : "Ctrl+K"))">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <span class="topbar-search-trigger-label">@Loc["SearchBtnLabel"]</span>
+            <kbd class="topbar-search-kbd">@(IsMac ? "⌘K" : "Ctrl K")</kbd>
+        </button>
+    }
+    else
+    {
+        <div class="topbar-search-backdrop" @onclick="CloseAsync" aria-hidden="true"></div>
 
-            <div class="cmd-search-input-row">
-                <svg class="cmd-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <div class="topbar-search-box" role="combobox" aria-expanded="true" aria-haspopup="listbox" @onkeydown="OnKeyDownAsync">
+            <div class="topbar-search-input-shell">
+                <svg class="topbar-search-input-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="11" cy="11" r="8"></circle>
                     <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                 </svg>
+
                 <input id="mnshor-cmd-search-input"
                        type="text"
-                       class="cmd-search-input"
+                       class="topbar-search-input"
                        placeholder="@Loc["SearchToolsPlaceholder"]"
                        value="@query"
                        @oninput="OnQueryInput"
                        autocomplete="off"
-                       spellcheck="false" />
-                @if (!string.IsNullOrEmpty(query))
-                {
-                    <button type="button" class="cmd-search-clear" @onclick="ClearQueryAsync" aria-label="@Loc["SearchClearAria"]">✕</button>
-                }
-                <kbd class="cmd-search-kbd">Esc</kbd>
+                       spellcheck="false"
+                       aria-label="@Loc["SearchToolsPlaceholder"]" />
+
+                <button type="button"
+                        class="topbar-search-close"
+                        @onclick="CloseOrClearAsync"
+                        aria-label="@(string.IsNullOrEmpty(query) ? Loc["SearchHintClose"] : Loc["SearchClearAria"])"
+                        title="@(string.IsNullOrEmpty(query) ? "Esc" : Loc["SearchClearAria"])">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
             </div>
 
-            <div class="cmd-search-results" role="listbox">
+            <div class="topbar-search-dropdown" role="listbox">
                 @if (results.Count == 0)
                 {
-                    <div class="cmd-search-empty">
+                    <div class="topbar-search-empty">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
                         <span>@Loc["SearchNoResults"]</span>
                     </div>
                 }
                 else
                 {
-                    @for (int i = 0; i < results.Count; i++)
-                    {
-                        var item = results[i];
-                        var index = i;
-                        bool isActive = index == selectedIndex;
+                    <div class="topbar-search-list">
+                        @for (int i = 0; i < results.Count; i++)
+                        {
+                            var item = results[i];
+                            var index = i;
+                            bool isActive = index == selectedIndex;
 
-                        <button type="button"
-                                role="option"
-                                aria-selected="@isActive"
-                                class="cmd-search-item @(isActive ? "active" : "")"
-                                @onmouseenter="() => selectedIndex = index"
-                                @onclick="() => NavigateToAsync(item.Route)">
-                            <span class="cmd-search-dot" style="background: @item.AccentBg; color: @item.AccentColor;">
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                                    <polyline points="14 2 14 8 20 8"></polyline>
-                                </svg>
-                            </span>
-                            <span class="cmd-search-item-title">@Loc[item.TitleKey]</span>
-                            <span class="cmd-search-item-cat">@Loc[item.CategoryKey]</span>
-                        </button>
-                    }
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="@isActive"
+                                    class="topbar-search-item @(isActive ? "active" : "")"
+                                    @onmouseenter="() => selectedIndex = index"
+                                    @onclick="() => NavigateToAsync(item.Route)">
+                                <span class="topbar-search-item-icon" style="background: @item.AccentBg; color: @item.AccentColor;">
+                                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        @((MarkupString)item.IconSvg)
+                                    </svg>
+                                </span>
+                                <span class="topbar-search-item-text">
+                                    <span class="topbar-search-item-title">@Loc[item.TitleKey]</span>
+                                    <span class="topbar-search-item-desc">@Loc[item.DescKey]</span>
+                                </span>
+                                <span class="topbar-search-item-cat">@Loc[item.CategoryKey]</span>
+                            </button>
+                        }
+                    </div>
                 }
-            </div>
 
-            <div class="cmd-search-footer">
-                <span><kbd>↑</kbd><kbd>↓</kbd> @Loc["SearchHintNavigate"]</span>
-                <span><kbd>↵</kbd> @Loc["SearchHintOpen"]</span>
-                <span><kbd>Esc</kbd> @Loc["SearchHintClose"]</span>
+                <div class="topbar-search-footer">
+                    <span><kbd>↑</kbd><kbd>↓</kbd> @Loc["SearchHintNavigate"]</span>
+                    <span><kbd>↵</kbd> @Loc["SearchHintOpen"]</span>
+                    <span><kbd>Esc</kbd> @Loc["SearchHintClose"]</span>
+                </div>
             </div>
         </div>
-    </div>
-}
+    }
+</div>
 
 @code {
     [Parameter] public bool IsOpen { get; set; }
     [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+    [Parameter] public bool IsMac { get; set; }
 
     private string query = string.Empty;
     private IReadOnlyList<ToolCatalogItem> results = ToolCatalog.All;
@@ -120,6 +148,16 @@
         StateHasChanged();
     }
 
+    private async Task OpenAsync()
+    {
+        IsOpen = true;
+        wasOpen = true;
+        query = string.Empty;
+        results = ToolCatalog.All;
+        selectedIndex = 0;
+        await IsOpenChanged.InvokeAsync(true);
+    }
+
     private void OnQueryInput(ChangeEventArgs e)
     {
         query = e.Value?.ToString() ?? string.Empty;
@@ -127,16 +165,23 @@
         selectedIndex = 0;
     }
 
-    private async Task ClearQueryAsync()
+    private async Task CloseOrClearAsync()
     {
-        query = string.Empty;
-        results = ToolCatalog.All;
-        selectedIndex = 0;
-        try
+        if (!string.IsNullOrEmpty(query))
         {
-            await JS.InvokeVoidAsync("mnshor.focusElement", "mnshor-cmd-search-input");
+            query = string.Empty;
+            results = ToolCatalog.All;
+            selectedIndex = 0;
+            try
+            {
+                await JS.InvokeVoidAsync("mnshor.focusElement", "mnshor-cmd-search-input");
+            }
+            catch { }
         }
-        catch { }
+        else
+        {
+            await CloseAsync();
+        }
     }
 
     private async Task OnKeyDownAsync(KeyboardEventArgs e)

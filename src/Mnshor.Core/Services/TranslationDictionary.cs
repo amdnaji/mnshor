@@ -483,7 +483,7 @@ public static class TranslationDictionary
         
         // Ctrl+K Command Search
         ["SearchBtnLabel"] = ("بحث...", "Search..."),
-        ["SearchToolsPlaceholder"] = ("ابحث عن أداة PDF...", "Search PDF tools..."),
+        ["SearchToolsPlaceholder"] = ("ابحث عن أداة...", "Search PDF tools..."),
         ["SearchClearAria"] = ("مسح البحث", "Clear search"),
         ["SearchNoResults"] = ("لا توجد أدوات مطابقة لبحثك.", "No matching tools found."),
         ["SearchHintNavigate"] = ("للتنقل", "Navigate"),
@@ -496,6 +496,7 @@ public static class TranslationDictionary
         ["SearchCatConvert"] = ("تحويل", "Convert"),
         ["SearchCatInfo"] = ("معلومات", "Info"),
         ["SearchPrivacyPageTitle"] = ("الخصوصية وأمان البيانات", "Privacy & Data Security"),
+        ["SearchPrivacyPageDesc"] = ("تعرف كيف يعالج منشور ملفاتك محلياً 100% دون رفعها للسحابة.", "Learn how Mnshor processes your files 100% locally with zero cloud uploads."),
 
         // Blur / Redact PDF
         ["BlurPdfTitle"] = ("تعتيم وطمس محتوى PDF", "Blur Content in PDF"),
