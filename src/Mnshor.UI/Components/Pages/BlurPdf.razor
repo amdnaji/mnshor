@@ -1,0 +1,539 @@
+@page "/blur"
+@page "/blur-pdf"
+@using System.Globalization
+@inject LocalizationState Loc
+@inject IPdfEngine PdfEngine
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<PageTitle>@Loc["BlurPdfTitle"] - @Loc["AppName"]</PageTitle>
+
+<a href="./" class="back-link">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+    </svg>
+    <span>@Loc["BackToTools"]</span>
+</a>
+
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h1 class="panel-title">@Loc["BlurPdfTitle"]</h1>
+            <p class="panel-desc">@Loc["BlurPdfDesc"]</p>
+        </div>
+    </div>
+
+    <FileUploadProgress State="uploadState" />
+
+    @if (selectedFile == null)
+    {
+        <label class="smart-dropzone" style="@(uploadState.IsUploading ? "display: none;" : "")">
+            <InputFile class="dropzone-input-overlay" OnChange="OnFileSelected" accept=".pdf" />
+            <div class="dropzone-icon" style="color: #7C3AED; background: #F5F3FF;">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                </svg>
+            </div>
+            <div class="dropzone-text">@Loc["DragDropPrompt"]</div>
+            <div class="dropzone-subtext">PDF files only, 100% Local Browser Redaction & Blur (Max 500 MB)</div>
+        </label>
+    }
+    else
+    {
+        <div class="sign-workspace">
+            <!-- Left Main Stage: Document Header, Page Navigator & Interactive Blur Canvas -->
+            <div class="watermark-main-stage">
+                <div class="file-item" style="margin-bottom: 1rem;">
+                    <div class="file-info">
+                        <div class="file-icon" style="color: #7C3AED;">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                                <line x1="1" y1="1" x2="23" y2="23"></line>
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="file-name">@selectedFile.FileName</div>
+                            <div class="file-meta-badges">
+                                <span class="file-badge">@selectedFile.FormattedSize</span>
+                                <span class="file-badge badge-accent">@selectedFile.PageCount @Loc["PagesCount"]</span>
+                                <span class="file-badge" style="background: #F5F3FF; color: #7C3AED; border-color: #DDD6FE;">
+                                    @Loc["BlurRegionsCount"] @regions.Count
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="button" class="btn-lang" @onclick="ResetFileAsync" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-surface);">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                        <span>@Loc["Remove"]</span>
+                    </button>
+                </div>
+
+                <!-- Page Switcher Bar -->
+                <div class="large-pdf-nav-bar">
+                    <div class="nav-bar-group">
+                        <button type="button" class="btn-tool-action" style="padding: 0.35rem 0.8rem;"
+                                disabled="@(activePageNum <= 1)" @onclick="PrevPageAsync">
+                            @Loc["PrevView"]
+                        </button>
+
+                        <span style="font-weight: 700; padding: 0 0.45rem; font-size: 0.92rem;">
+                            @Loc["Page"] @activePageNum @Loc["Of"] @selectedFile.PageCount
+                        </span>
+
+                        <button type="button" class="btn-tool-action" style="padding: 0.35rem 0.8rem;"
+                                disabled="@(activePageNum >= selectedFile.PageCount)" @onclick="NextPageAsync">
+                            @Loc["NextView"]
+                        </button>
+                    </div>
+
+                    <div class="nav-bar-group">
+                        <label style="font-weight: 600; color: var(--text-secondary);">@Loc["JumpToPage"]</label>
+                        <input type="number" min="1" max="@selectedFile.PageCount" @bind="jumpPageInput" class="compact-input" style="width: 68px;" />
+                        <button type="button" class="btn-tool-action" style="padding: 0.35rem 0.75rem; font-size: 0.82rem;" @onclick="JumpToPageAsync">
+                            @Loc["JumpButton"]
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Interactive High-Resolution PDF Page Stage -->
+                <div class="sign-stage-wrapper">
+                    <div id="blur-page-stage" class="sign-page-viewport blur-stage-viewport" @onclick="() => selectedRegionId = null">
+                        <canvas id="blur-stage-canvas" class="sign-page-canvas"></canvas>
+
+                        @foreach (var region in GetPageRegions(activePageNum))
+                        {
+                            bool isSelected = selectedRegionId == region.Id;
+                            string leftPct = (region.XPercent * 100.0).ToString("F2", CultureInfo.InvariantCulture);
+                            string topPct = (region.YPercent * 100.0).ToString("F2", CultureInfo.InvariantCulture);
+                            string widthPct = (region.WidthPercent * 100.0).ToString("F2", CultureInfo.InvariantCulture);
+                            string heightPct = (region.HeightPercent * 100.0).ToString("F2", CultureInfo.InvariantCulture);
+                            string modeClass = region.Mode switch
+                            {
+                                PdfBlurMode.Pixelate => "mode-pixelate",
+                                PdfBlurMode.Blackout => "mode-blackout",
+                                _ => "mode-gaussian"
+                            };
+                            int previewBlurPx = Math.Max(4, region.Intensity / 2);
+
+                            <div @key="region.Id"
+                                 class="blur-region-box @modeClass @(isSelected ? "selected" : "")"
+                                 style="left: @(leftPct)%; top: @(topPct)%; width: @(widthPct)%; height: @(heightPct)%; --blur-px: @(previewBlurPx)px;"
+                                 @onclick="() => SelectRegion(region)"
+                                 @onclick:stopPropagation="true">
+                                <button type="button"
+                                        class="blur-region-delete-btn"
+                                        title="@Loc["Remove"]"
+                                        @onclick="() => RemoveRegion(region.Id)"
+                                        @onclick:stopPropagation="true">✕</button>
+                            </div>
+                        }
+                    </div>
+
+                    <div style="margin-top: 0.85rem; font-size: 0.85rem; color: var(--text-secondary); font-weight: 600; text-align: center;">
+                        @Loc["BlurDrawHint"]
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Sidebar: Blur & Redaction Toolkit -->
+            <aside class="watermark-sidebar">
+                <div class="watermark-sidebar-header">
+                    @Loc["BlurToolkitTitle"]
+                </div>
+
+                <div class="watermark-sidebar-body">
+                    <div class="wm-section">
+                        <label class="wm-label">@Loc["BlurModeLabel"]</label>
+                        <div style="display: grid; grid-template-columns: 1fr; gap: 0.45rem;">
+                            <button type="button"
+                                    class="wm-preset-chip @(activeMode == PdfBlurMode.GaussianBlur ? "active" : "")"
+                                    @onclick="() => SetMode(PdfBlurMode.GaussianBlur)">
+                                @Loc["BlurModeGaussian"]
+                            </button>
+                            <button type="button"
+                                    class="wm-preset-chip @(activeMode == PdfBlurMode.Pixelate ? "active" : "")"
+                                    @onclick="() => SetMode(PdfBlurMode.Pixelate)">
+                                @Loc["BlurModePixelate"]
+                            </button>
+                            <button type="button"
+                                    class="wm-preset-chip @(activeMode == PdfBlurMode.Blackout ? "active" : "")"
+                                    @onclick="() => SetMode(PdfBlurMode.Blackout)">
+                                @Loc["BlurModeBlackout"]
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (activeMode != PdfBlurMode.Blackout)
+                    {
+                        <div class="wm-section">
+                            <div class="wm-label">
+                                <span>@Loc["BlurIntensityLabel"]</span>
+                                <span style="font-weight: 700; color: #7C3AED;">@activeIntensity px</span>
+                            </div>
+                            <input type="range" min="6" max="36" step="2"
+                                   value="@activeIntensity"
+                                   @oninput="OnIntensityChanged"
+                                   style="width: 100%; accent-color: #7C3AED;" />
+                        </div>
+                    }
+
+                    <div class="wm-section">
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
+                            <button type="button" class="btn-tool-action" disabled="@(regions.Count == 0)" @onclick="UndoLastRegion">
+                                @Loc["BlurUndoBtn"]
+                            </button>
+                            <button type="button" class="btn-tool-action" disabled="@(!GetPageRegions(activePageNum).Any())" @onclick="ClearCurrentPage">
+                                @Loc["BlurClearPageBtn"]
+                            </button>
+                            <button type="button" class="btn-tool-action" disabled="@(regions.Count == 0)" @onclick="ClearAllRegions" style="color: var(--danger);">
+                                @Loc["BlurClearAllBtn"]
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="wm-section" style="background: #F5F3FF; border: 1px solid #DDD6FE; border-radius: 10px; padding: 0.75rem; font-size: 0.8rem; color: #5B21B6; line-height: 1.5;">
+                        @Loc["BlurPrivacyNote"]
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(errorMessage))
+                    {
+                        <div class="status-banner error" style="margin-bottom: 0.75rem;">
+                            @errorMessage
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(successMessage))
+                    {
+                        <div class="status-banner success" style="margin-bottom: 0.75rem;">
+                            @successMessage
+                        </div>
+                    }
+
+                    <button type="button"
+                            class="btn-primary-action"
+                            style="width: 100%; background: #7C3AED;"
+                            disabled="@(isProcessing || regions.Count == 0)"
+                            @onclick="ApplyBlurAndDownloadAsync">
+                        @if (isProcessing)
+                        {
+                            <span>@Loc["BlurApplyingStatus"]</span>
+                        }
+                        else
+                        {
+                            <span>@Loc["BlurApplyBtn"]</span>
+                        }
+                    </button>
+                </div>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    private DocumentItem? selectedFile;
+    private readonly FileUploadProgressState uploadState = new();
+    private readonly List<PdfBlurRegion> regions = [];
+    private Guid? selectedRegionId;
+
+    private int activePageNum = 1;
+    private int jumpPageInput = 1;
+    private PdfBlurMode activeMode = PdfBlurMode.GaussianBlur;
+    private int activeIntensity = 18;
+
+    private bool isProcessing;
+    private bool needsPdfInit;
+    private bool needsPageRender;
+    private string? errorMessage;
+    private string? successMessage;
+    private DotNetObjectReference<BlurPdf>? _dotNetRef;
+
+    protected override void OnInitialized()
+    {
+        Loc.OnChange += StateHasChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (needsPdfInit && selectedFile != null)
+        {
+            needsPdfInit = false;
+            needsPageRender = false;
+            try
+            {
+                _dotNetRef ??= DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("mnshor.initLazyPdfPreview", "blur-thumbs-hidden", selectedFile.Data);
+                await JS.InvokeVoidAsync("mnshor.renderHighResSignPage", "blur-stage-canvas", activePageNum);
+                await JS.InvokeVoidAsync("mnshor.initBlurStage", "blur-page-stage", _dotNetRef);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                StateHasChanged();
+            }
+        }
+        else if (needsPageRender && selectedFile != null)
+        {
+            needsPageRender = false;
+            try
+            {
+                await JS.InvokeVoidAsync("mnshor.renderHighResSignPage", "blur-stage-canvas", activePageNum);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        errorMessage = null;
+        successMessage = null;
+        var file = e.File;
+        if (file == null) return;
+
+        try
+        {
+            var data = await BrowserFileReader.ReadWithProgressAsync(
+                file,
+                500L * 1024 * 1024,
+                uploadState,
+                () => InvokeAsync(StateHasChanged));
+            int pageCount = PdfEngine.GetPageCount(data);
+
+            selectedFile = new DocumentItem
+            {
+                FileName = file.Name,
+                Data = data,
+                Size = data.Length,
+                PageCount = pageCount
+            };
+
+            regions.Clear();
+            selectedRegionId = null;
+            activePageNum = 1;
+            jumpPageInput = 1;
+            needsPdfInit = true;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    [JSInvokable]
+    public void OnBlurRegionDrawn(double xPct, double yPct, double wPct, double hPct)
+    {
+        var region = new PdfBlurRegion
+        {
+            PageNumber = activePageNum,
+            XPercent = Math.Clamp(xPct, 0, 1),
+            YPercent = Math.Clamp(yPct, 0, 1),
+            WidthPercent = Math.Clamp(wPct, 0.005, 1),
+            HeightPercent = Math.Clamp(hPct, 0.005, 1),
+            Mode = activeMode,
+            Intensity = activeIntensity
+        };
+        regions.Add(region);
+        selectedRegionId = region.Id;
+        errorMessage = null;
+        successMessage = null;
+        StateHasChanged();
+    }
+
+    private IEnumerable<PdfBlurRegion> GetPageRegions(int pageNum) =>
+        regions.Where(r => r.PageNumber == pageNum);
+
+    private void SelectRegion(PdfBlurRegion region)
+    {
+        selectedRegionId = region.Id;
+        activeMode = region.Mode;
+        activeIntensity = region.Intensity;
+    }
+
+    private void SetMode(PdfBlurMode mode)
+    {
+        activeMode = mode;
+        if (selectedRegionId.HasValue)
+        {
+            var reg = regions.FirstOrDefault(r => r.Id == selectedRegionId.Value);
+            if (reg != null) reg.Mode = mode;
+        }
+    }
+
+    private void OnIntensityChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int val))
+        {
+            activeIntensity = val;
+            if (selectedRegionId.HasValue)
+            {
+                var reg = regions.FirstOrDefault(r => r.Id == selectedRegionId.Value);
+                if (reg != null) reg.Intensity = val;
+            }
+        }
+    }
+
+    private void RemoveRegion(Guid id)
+    {
+        regions.RemoveAll(r => r.Id == id);
+        if (selectedRegionId == id) selectedRegionId = null;
+    }
+
+    private void UndoLastRegion()
+    {
+        if (regions.Count > 0)
+        {
+            var removed = regions[^1];
+            regions.RemoveAt(regions.Count - 1);
+            if (selectedRegionId == removed.Id) selectedRegionId = null;
+        }
+    }
+
+    private void ClearCurrentPage()
+    {
+        regions.RemoveAll(r => r.PageNumber == activePageNum);
+        selectedRegionId = null;
+    }
+
+    private void ClearAllRegions()
+    {
+        regions.Clear();
+        selectedRegionId = null;
+    }
+
+    private Task PrevPageAsync()
+    {
+        if (activePageNum > 1)
+        {
+            activePageNum--;
+            jumpPageInput = activePageNum;
+            selectedRegionId = null;
+            needsPageRender = true;
+        }
+        return Task.CompletedTask;
+    }
+
+    private Task NextPageAsync()
+    {
+        if (selectedFile != null && activePageNum < selectedFile.PageCount)
+        {
+            activePageNum++;
+            jumpPageInput = activePageNum;
+            selectedRegionId = null;
+            needsPageRender = true;
+        }
+        return Task.CompletedTask;
+    }
+
+    private Task JumpToPageAsync()
+    {
+        if (selectedFile == null) return Task.CompletedTask;
+        int clamped = Math.Clamp(jumpPageInput, 1, selectedFile.PageCount);
+        activePageNum = clamped;
+        jumpPageInput = clamped;
+        selectedRegionId = null;
+        needsPageRender = true;
+        return Task.CompletedTask;
+    }
+
+    private async Task ApplyBlurAndDownloadAsync()
+    {
+        if (selectedFile == null) return;
+        if (regions.Count == 0)
+        {
+            errorMessage = Loc["BlurNoRegionsError"];
+            return;
+        }
+
+        isProcessing = true;
+        errorMessage = null;
+        successMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            var options = new PdfBlurOptions
+            {
+                Regions = regions.ToList()
+            };
+
+            var modifiedPageNumbers = regions.Select(r => r.PageNumber).Distinct().OrderBy(p => p).ToList();
+            foreach (int pageNum in modifiedPageNumbers)
+            {
+                var pageRegions = regions
+                    .Where(r => r.PageNumber == pageNum)
+                    .Select(r => new
+                    {
+                        xPercent = r.XPercent,
+                        yPercent = r.YPercent,
+                        widthPercent = r.WidthPercent,
+                        heightPercent = r.HeightPercent,
+                        mode = (int)r.Mode,
+                        intensity = r.Intensity
+                    })
+                    .ToArray();
+
+                var flattenedBytes = await JS.InvokeAsync<byte[]>("mnshor.renderBlurredPdfPageBytes", pageNum, pageRegions);
+                options.FlattenedPages[pageNum] = flattenedBytes;
+            }
+
+            var result = await PdfEngine.BlurPdfAsync(selectedFile, options);
+            if (result.Success && result.OutputData != null)
+            {
+                await JS.InvokeVoidAsync("mnshor.downloadFileFromByteArray", result.OutputFileName, result.ContentType, result.OutputData);
+                successMessage = $"{Loc["BlurSuccessMsg"]} ({result.ElapsedMilliseconds} {Loc["Milliseconds"]})";
+            }
+            else
+            {
+                errorMessage = result.ErrorMessage ?? "Failed to apply blur.";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ResetFileAsync()
+    {
+        selectedFile = null;
+        regions.Clear();
+        selectedRegionId = null;
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            await JS.InvokeVoidAsync("mnshor.disposeBlurStage", "blur-page-stage");
+            await JS.InvokeVoidAsync("mnshor.disposePdfPreview");
+        }
+        catch { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Loc.OnChange -= StateHasChanged;
+        try
+        {
+            await JS.InvokeVoidAsync("mnshor.disposeBlurStage", "blur-page-stage");
+            await JS.InvokeVoidAsync("mnshor.disposePdfPreview");
+        }
+        catch { }
+        _dotNetRef?.Dispose();
+    }
+}

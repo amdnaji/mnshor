@@ -2329,4 +2329,83 @@ public class FastPdfEngine : IPdfEngine
             }
         });
     }
+
+    public Task<ExecutionResult> BlurPdfAsync(DocumentItem document, PdfBlurOptions options)
+    {
+        return Task.Run(() =>
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                if (document?.Data == null || document.Data.Length == 0)
+                {
+                    sw.Stop();
+                    return ExecutionResult.Fail("Source PDF is empty.", sw.ElapsedMilliseconds);
+                }
+
+                if (options == null || options.FlattenedPages == null || options.FlattenedPages.Count == 0)
+                {
+                    sw.Stop();
+                    return ExecutionResult.Fail("No blurred pages provided.", sw.ElapsedMilliseconds);
+                }
+
+                using var inMs = new MemoryStream(document.Data, writable: false);
+                using var inDoc = PdfReader.Open(inMs, PdfDocumentOpenMode.Import);
+                using var outDoc = new PdfDocument();
+                outDoc.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
+
+                outDoc.Info.Title = inDoc.Info.Title;
+                outDoc.Info.Author = inDoc.Info.Author;
+                outDoc.Info.Subject = inDoc.Info.Subject;
+                outDoc.Info.Keywords = inDoc.Info.Keywords;
+                outDoc.Info.Creator = "Mnshor";
+
+                int pageCount = inDoc.PageCount;
+                int modifiedPages = 0;
+
+                for (int i = 0; i < pageCount; i++)
+                {
+                    int pageNum = i + 1;
+                    var srcPage = inDoc.Pages[i];
+
+                    if (options.FlattenedPages.TryGetValue(pageNum, out var imgBytes) &&
+                        imgBytes != null && imgBytes.Length > 0)
+                    {
+                        var newPage = outDoc.AddPage();
+                        bool isRotated90 = (srcPage.Rotate % 180) != 0;
+                        newPage.Width = isRotated90 ? srcPage.Height : srcPage.Width;
+                        newPage.Height = isRotated90 ? srcPage.Width : srcPage.Height;
+                        newPage.Rotate = 0;
+
+                        using var imgMs = new MemoryStream(imgBytes, writable: false);
+                        using var xImg = XImage.FromStream(imgMs);
+                        using var gfx = XGraphics.FromPdfPage(newPage);
+                        gfx.DrawImage(xImg, 0, 0, newPage.Width.Point, newPage.Height.Point);
+                        modifiedPages++;
+                    }
+                    else
+                    {
+                        outDoc.AddPage(srcPage);
+                    }
+                }
+
+                using var outMs = new MemoryStream();
+                outDoc.Save(outMs, false);
+                var resultBytes = outMs.ToArray();
+
+                sw.Stop();
+                string baseName = Path.GetFileNameWithoutExtension(
+                    string.IsNullOrWhiteSpace(document.FileName) ? "Document.pdf" : document.FileName);
+                string fileName = $"{baseName}_blurred_{DateTime.Now:yyyyMMdd_HHmmss}.pdf";
+                string summary = $"Blurred {modifiedPages} of {pageCount} page(s) in {sw.ElapsedMilliseconds} ms";
+
+                return ExecutionResult.Ok(resultBytes, fileName, summary, sw.ElapsedMilliseconds, "application/pdf");
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                return ExecutionResult.Fail($"Blur PDF error: {ex.Message}", sw.ElapsedMilliseconds);
+            }
+        });
+    }
 }
