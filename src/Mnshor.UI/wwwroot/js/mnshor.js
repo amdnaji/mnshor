@@ -764,7 +764,7 @@ window.mnshor.focusElement = function (elementId) {
 
 
 // =========================================================
-// Blur / Redact PDF Interactive Canvas Helpers
+// Blur / Redact PDF Interactive Canvas Helpers (Desktop + Mobile Touch)
 // =========================================================
 window.mnshor._blurStageState = {};
 
@@ -774,28 +774,35 @@ window.mnshor.initBlurStage = function (stageId, dotNetRef) {
     if (!stage) return;
 
     let isDrawing = false;
+    let activePointerId = null;
     let startX = 0;
     let startY = 0;
+    let lastX = 0;
+    let lastY = 0;
     let marquee = null;
 
-    const getRelPos = (e) => {
+    const getRelPosFromClient = (clientX, clientY) => {
         const rect = stage.getBoundingClientRect();
-        const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-        const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+        const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
+        const y = Math.max(0, Math.min(rect.height, clientY - rect.top));
         return { x, y, width: rect.width, height: rect.height };
     };
 
-    const onPointerDown = (e) => {
-        if (e.button !== 0 && e.pointerType === 'mouse') return;
-        if (e.target && e.target.closest && e.target.closest('.blur-region-box')) return;
+    const startDraw = (clientX, clientY, target) => {
+        if (target && target.closest && target.closest('.blur-region-box')) return false;
 
-        const pos = getRelPos(e);
-        if (pos.width <= 0 || pos.height <= 0) return;
+        const pos = getRelPosFromClient(clientX, clientY);
+        if (pos.width <= 0 || pos.height <= 0) return false;
 
         isDrawing = true;
         startX = pos.x;
         startY = pos.y;
+        lastX = pos.x;
+        lastY = pos.y;
 
+        if (marquee && marquee.parentNode) {
+            marquee.parentNode.removeChild(marquee);
+        }
         marquee = document.createElement('div');
         marquee.className = 'blur-draw-marquee';
         marquee.style.left = startX + 'px';
@@ -803,16 +810,15 @@ window.mnshor.initBlurStage = function (stageId, dotNetRef) {
         marquee.style.width = '0px';
         marquee.style.height = '0px';
         stage.appendChild(marquee);
-
-        if (stage.setPointerCapture) {
-            try { stage.setPointerCapture(e.pointerId); } catch { }
-        }
-        e.preventDefault();
+        return true;
     };
 
-    const onPointerMove = (e) => {
+    const moveDraw = (clientX, clientY) => {
         if (!isDrawing || !marquee) return;
-        const pos = getRelPos(e);
+        const pos = getRelPosFromClient(clientX, clientY);
+        lastX = pos.x;
+        lastY = pos.y;
+
         const left = Math.min(startX, pos.x);
         const top = Math.min(startY, pos.y);
         const width = Math.abs(pos.x - startX);
@@ -824,52 +830,192 @@ window.mnshor.initBlurStage = function (stageId, dotNetRef) {
         marquee.style.height = height + 'px';
     };
 
-    const finishDraw = (e) => {
+    const endDraw = (clientX, clientY) => {
         if (!isDrawing) return;
         isDrawing = false;
-        const pos = getRelPos(e);
+
+        const rect = stage.getBoundingClientRect();
+        const endPos = (typeof clientX === 'number' && typeof clientY === 'number')
+            ? getRelPosFromClient(clientX, clientY)
+            : { x: lastX, y: lastY, width: rect.width, height: rect.height };
 
         if (marquee && marquee.parentNode) {
             marquee.parentNode.removeChild(marquee);
         }
         marquee = null;
 
-        if (stage.releasePointerCapture) {
-            try { stage.releasePointerCapture(e.pointerId); } catch { }
-        }
+        if (endPos.width <= 0 || endPos.height <= 0) return;
 
-        const left = Math.min(startX, pos.x);
-        const top = Math.min(startY, pos.y);
-        const width = Math.abs(pos.x - startX);
-        const height = Math.abs(pos.y - startY);
+        const left = Math.min(startX, endPos.x);
+        const top = Math.min(startY, endPos.y);
+        const width = Math.abs(endPos.x - startX);
+        const height = Math.abs(endPos.y - startY);
 
-        const xPct = left / pos.width;
-        const yPct = top / pos.height;
-        const wPct = width / pos.width;
-        const hPct = height / pos.height;
+        const xPct = left / endPos.width;
+        const yPct = top / endPos.height;
+        const wPct = width / endPos.width;
+        const hPct = height / endPos.height;
 
         if (wPct >= 0.008 && hPct >= 0.008 && dotNetRef) {
             dotNetRef.invokeMethodAsync('OnBlurRegionDrawn', xPct, yPct, wPct, hPct).catch(() => { });
         }
     };
 
+    // Mouse / Pen via Pointer Events
+    const onPointerDown = (e) => {
+        if (e.pointerType === 'touch') return; // Handled via dedicated non-passive touch events for iOS/Android reliability
+        if (e.button !== 0) return;
+        if (!startDraw(e.clientX, e.clientY, e.target)) return;
+
+        activePointerId = e.pointerId;
+        if (stage.setPointerCapture) {
+            try { stage.setPointerCapture(e.pointerId); } catch { }
+        }
+        e.preventDefault();
+    };
+
+    const onPointerMove = (e) => {
+        if (e.pointerType === 'touch' || !isDrawing || e.pointerId !== activePointerId) return;
+        moveDraw(e.clientX, e.clientY);
+    };
+
+    const onPointerUp = (e) => {
+        if (e.pointerType === 'touch' || !isDrawing || e.pointerId !== activePointerId) return;
+        if (stage.releasePointerCapture) {
+            try { stage.releasePointerCapture(e.pointerId); } catch { }
+        }
+        activePointerId = null;
+        endDraw(e.clientX, e.clientY);
+    };
+
+    // Dedicated Touch Events (prevents iOS Safari & Android Chrome scroll hijacking)
+    const onTouchStart = (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        if (!startDraw(t.clientX, t.clientY, e.target)) return;
+        e.preventDefault();
+    };
+
+    const onTouchMove = (e) => {
+        if (!isDrawing || !e.touches || e.touches.length === 0) return;
+        const t = e.touches[0];
+        moveDraw(t.clientX, t.clientY);
+        e.preventDefault();
+    };
+
+    const onTouchEnd = (e) => {
+        if (!isDrawing) return;
+        const t = (e.changedTouches && e.changedTouches.length > 0) ? e.changedTouches[0] : null;
+        endDraw(t ? t.clientX : undefined, t ? t.clientY : undefined);
+    };
+
     stage.addEventListener('pointerdown', onPointerDown);
     stage.addEventListener('pointermove', onPointerMove);
-    stage.addEventListener('pointerup', finishDraw);
-    stage.addEventListener('pointercancel', finishDraw);
+    stage.addEventListener('pointerup', onPointerUp);
+    stage.addEventListener('pointercancel', onPointerUp);
+    stage.addEventListener('touchstart', onTouchStart, { passive: false });
+    stage.addEventListener('touchmove', onTouchMove, { passive: false });
+    stage.addEventListener('touchend', onTouchEnd);
+    stage.addEventListener('touchcancel', onTouchEnd);
 
-    window.mnshor._blurStageState[stageId] = { stage, onPointerDown, onPointerMove, finishDraw };
+    window.mnshor._blurStageState[stageId] = {
+        stage,
+        onPointerDown,
+        onPointerMove,
+        onPointerUp,
+        onTouchStart,
+        onTouchMove,
+        onTouchEnd
+    };
 };
 
 window.mnshor.disposeBlurStage = function (stageId) {
     const state = window.mnshor._blurStageState[stageId];
     if (!state) return;
-    const { stage, onPointerDown, onPointerMove, finishDraw } = state;
+    const { stage, onPointerDown, onPointerMove, onPointerUp, onTouchStart, onTouchMove, onTouchEnd } = state;
     stage.removeEventListener('pointerdown', onPointerDown);
     stage.removeEventListener('pointermove', onPointerMove);
-    stage.removeEventListener('pointerup', finishDraw);
-    stage.removeEventListener('pointercancel', finishDraw);
+    stage.removeEventListener('pointerup', onPointerUp);
+    stage.removeEventListener('pointercancel', onPointerUp);
+    stage.removeEventListener('touchstart', onTouchStart);
+    stage.removeEventListener('touchmove', onTouchMove);
+    stage.removeEventListener('touchend', onTouchEnd);
+    stage.removeEventListener('touchcancel', onTouchEnd);
     delete window.mnshor._blurStageState[stageId];
+};
+
+// Cross-browser 3-pass separable box blur (works identically on iOS Safari, Android, and Desktop)
+window.mnshor._applyBoxBlurRgba = function (data, width, height, radius) {
+    const r = Math.max(1, Math.min(40, Math.round(radius)));
+    const tmp = new Uint8ClampedArray(data.length);
+    const windowSize = r * 2 + 1;
+
+    for (let pass = 0; pass < 3; pass++) {
+        // Horizontal pass: data -> tmp
+        for (let y = 0; y < height; y++) {
+            const rowOffset = y * width * 4;
+            let rSum = 0, gSum = 0, bSum = 0, aSum = 0;
+
+            for (let i = -r; i <= r; i++) {
+                const x = Math.max(0, Math.min(width - 1, i));
+                const idx = rowOffset + x * 4;
+                rSum += data[idx];
+                gSum += data[idx + 1];
+                bSum += data[idx + 2];
+                aSum += data[idx + 3];
+            }
+
+            for (let x = 0; x < width; x++) {
+                const outIdx = rowOffset + x * 4;
+                tmp[outIdx] = (rSum / windowSize) | 0;
+                tmp[outIdx + 1] = (gSum / windowSize) | 0;
+                tmp[outIdx + 2] = (bSum / windowSize) | 0;
+                tmp[outIdx + 3] = (aSum / windowSize) | 0;
+
+                const removeX = Math.max(0, x - r);
+                const addX = Math.min(width - 1, x + r + 1);
+                const remIdx = rowOffset + removeX * 4;
+                const addIdx = rowOffset + addX * 4;
+
+                rSum += data[addIdx] - data[remIdx];
+                gSum += data[addIdx + 1] - data[remIdx + 1];
+                bSum += data[addIdx + 2] - data[remIdx + 2];
+                aSum += data[addIdx + 3] - data[remIdx + 3];
+            }
+        }
+
+        // Vertical pass: tmp -> data
+        for (let x = 0; x < width; x++) {
+            let rSum = 0, gSum = 0, bSum = 0, aSum = 0;
+
+            for (let i = -r; i <= r; i++) {
+                const y = Math.max(0, Math.min(height - 1, i));
+                const idx = (y * width + x) * 4;
+                rSum += tmp[idx];
+                gSum += tmp[idx + 1];
+                bSum += tmp[idx + 2];
+                aSum += tmp[idx + 3];
+            }
+
+            for (let y = 0; y < height; y++) {
+                const outIdx = (y * width + x) * 4;
+                data[outIdx] = (rSum / windowSize) | 0;
+                data[outIdx + 1] = (gSum / windowSize) | 0;
+                data[outIdx + 2] = (bSum / windowSize) | 0;
+                data[outIdx + 3] = (aSum / windowSize) | 0;
+
+                const removeY = Math.max(0, y - r);
+                const addY = Math.min(height - 1, y + r + 1);
+                const remIdx = (removeY * width + x) * 4;
+                const addIdx = (addY * width + x) * 4;
+
+                rSum += tmp[addIdx] - tmp[remIdx];
+                gSum += tmp[addIdx + 1] - tmp[remIdx + 1];
+                bSum += tmp[addIdx + 2] - tmp[remIdx + 2];
+                aSum += tmp[addIdx + 3] - tmp[remIdx + 3];
+            }
+        }
+    }
 };
 
 window.mnshor.renderBlurredPdfPageBytes = async function (pageNum, regions) {
@@ -928,8 +1074,8 @@ window.mnshor.renderBlurredPdfPageBytes = async function (pageNum, regions) {
             ctx.drawImage(tmp, 0, 0, smallW, smallH, rx, ry, rw, rh);
             ctx.restore();
         } else {
-            // Gaussian Blur (with padding to avoid dark edge bleeding)
-            const pad = Math.ceil(intensity * 2);
+            // True cross-browser Gaussian approximation (3-pass separable box blur on ImageData)
+            const pad = Math.min(48, Math.ceil(intensity * 1.5));
             const sx = Math.max(0, rx - pad);
             const sy = Math.max(0, ry - pad);
             const sw = Math.min(canvas.width - sx, rw + pad * 2);
@@ -938,9 +1084,12 @@ window.mnshor.renderBlurredPdfPageBytes = async function (pageNum, regions) {
             const tmp = document.createElement('canvas');
             tmp.width = sw;
             tmp.height = sh;
-            const tCtx = tmp.getContext('2d');
-            tCtx.filter = `blur(${intensity}px)`;
+            const tCtx = tmp.getContext('2d', { willReadFrequently: true });
             tCtx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+            const imgData = tCtx.getImageData(0, 0, sw, sh);
+            window.mnshor._applyBoxBlurRgba(imgData.data, sw, sh, intensity);
+            tCtx.putImageData(imgData, 0, 0);
 
             ctx.save();
             ctx.beginPath();

@@ -323,11 +323,15 @@
             activePageNum = 1;
             jumpPageInput = 1;
             needsPdfInit = true;
-            StateHasChanged();
         }
         catch (Exception ex)
         {
             errorMessage = ex.Message;
+        }
+        finally
+        {
+            uploadState.Reset();
+            StateHasChanged();
         }
     }
 
@@ -513,6 +517,7 @@
     private async Task ResetFileAsync()
     {
         selectedFile = null;
+        uploadState.Reset();
         regions.Clear();
         selectedRegionId = null;
         errorMessage = null;

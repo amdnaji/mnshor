@@ -19,13 +19,17 @@
 
             @if (canInstallPwa || isIosInstallable)
             {
-                <button type="button" class="btn-lang" @onclick="InstallAppAsync" style="border-color: var(--success-border); color: var(--success); background: var(--success-surface);">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <button type="button"
+                        class="btn-lang btn-install-pwa"
+                        @onclick="InstallAppAsync"
+                        aria-label="@(Loc.IsRtl ? "تثبيت التطبيق" : "Install App")"
+                        title="@(Loc.IsRtl ? "تثبيت التطبيق" : "Install App")">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                         <polyline points="7 10 12 15 17 10"></polyline>
                         <line x1="12" y1="15" x2="12" y2="3"></line>
                     </svg>
-                    <span>@(Loc.IsRtl ? "تثبيت التطبيق" : "Install App")</span>
+                    <span class="btn-install-label">@(Loc.IsRtl ? "تثبيت التطبيق" : "Install App")</span>
                 </button>
             }
 
