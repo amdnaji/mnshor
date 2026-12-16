@@ -12,6 +12,7 @@ public sealed class WasmLazyModuleLoader : ILazyModuleLoader
     private readonly LazyAssemblyLoader _assemblyLoader;
     private bool _openXmlLoaded;
     private bool _officeImoLoaded;
+    private bool _pdfPigLoaded;
 
     public WasmLazyModuleLoader(LazyAssemblyLoader assemblyLoader)
     {
@@ -33,6 +34,26 @@ public sealed class WasmLazyModuleLoader : ILazyModuleLoader
                     assembliesToLoad.Add("DocumentFormat.OpenXml.Framework.wasm");
                     assembliesToLoad.Add("DocumentFormat.OpenXml.wasm");
                     _openXmlLoaded = true;
+                }
+                break;
+
+            case "pdf-to-word":
+            case "pdf-to-docx":
+                if (!_openXmlLoaded)
+                {
+                    assembliesToLoad.Add("DocumentFormat.OpenXml.Framework.wasm");
+                    assembliesToLoad.Add("DocumentFormat.OpenXml.wasm");
+                    _openXmlLoaded = true;
+                }
+                if (!_pdfPigLoaded)
+                {
+                    assembliesToLoad.Add("UglyToad.PdfPig.Core.wasm");
+                    assembliesToLoad.Add("UglyToad.PdfPig.Tokens.wasm");
+                    assembliesToLoad.Add("UglyToad.PdfPig.Tokenization.wasm");
+                    assembliesToLoad.Add("UglyToad.PdfPig.Package.wasm");
+                    assembliesToLoad.Add("UglyToad.PdfPig.Fonts.wasm");
+                    assembliesToLoad.Add("UglyToad.PdfPig.wasm");
+                    _pdfPigLoaded = true;
                 }
                 break;
 

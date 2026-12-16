@@ -1,0 +1,812 @@
+@page "/pdf-to-word"
+@page "/pdf-to-docx"
+@inject LocalizationState Loc
+@inject IPdfToWordConverter PdfToWordConverter
+@inject IPdfEngine PdfEngine
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<PageTitle>@Loc["PdfToWordTitle"] - @Loc["AppName"]</PageTitle>
+
+<a href="./" class="back-link">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+    </svg>
+    <span>@Loc["BackToTools"]</span>
+</a>
+
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h1 class="panel-title">@Loc["PdfToWordTitle"]</h1>
+            <p class="panel-desc">@Loc["PdfToWordDesc"]</p>
+        </div>
+    </div>
+
+    <!-- Bidirectional Word <-> PDF Switcher -->
+    <div class="excel-md-mode-switcher">
+        <a href="pdf-to-word" class="excel-md-mode-btn active" style="text-decoration: none;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <polyline points="9 13 12 16 15 13"></polyline>
+            </svg>
+            <span>@Loc["TabPdfToWord"]</span>
+        </a>
+
+        <a href="word-to-pdf" class="excel-md-mode-btn" style="text-decoration: none;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+                <line x1="16" y1="17" x2="8" y2="17"></line>
+            </svg>
+            <span>@Loc["TabWordToPdf"]</span>
+        </a>
+    </div>
+
+    <FileUploadProgress State="uploadState" StatusText="@Loc["LoadingPdfFile"]" />
+
+    @if (isInspectingFile)
+    {
+        <div class="mnshor-loading-card">
+            <div class="mnshor-spinner"></div>
+            <div style="font-weight: 700; font-size: 1rem; color: var(--text-primary);">@inspectingFileName</div>
+            <div style="font-size: 0.88rem; color: var(--text-secondary);">@Loc["PdfWordInspecting"]</div>
+        </div>
+    }
+
+    @if (selectedFile == null)
+    {
+        <label class="smart-dropzone" style="@(isInspectingFile || uploadState.IsUploading ? "display: none;" : "")">
+            <InputFile class="dropzone-input-overlay" OnChange="OnFileSelectedAsync" accept=".pdf" />
+            <div class="dropzone-icon" style="color: #1D4ED8; background: #EFF6FF;">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                    <line x1="16" y1="13" x2="8" y2="13"></line>
+                    <line x1="16" y1="17" x2="8" y2="17"></line>
+                    <polyline points="10 9 9 9 8 9"></polyline>
+                </svg>
+            </div>
+            <div class="dropzone-text">@Loc["SelectPdfForWordPrompt"]</div>
+            <div class="dropzone-subtext">PDF → Microsoft Word (.docx) · Local Engine + Offline Arabic/English OCR (Max 500 MB)</div>
+        </label>
+    }
+    else
+    {
+        <div class="excel-md-workspace">
+            <!-- Main Stage: File Summary, Smart Diagnostics, and Page Grid -->
+            <div class="watermark-main-stage">
+                <div class="file-item" style="margin-bottom: 1rem;">
+                    <div class="file-info">
+                        <div class="file-icon" style="color: #1D4ED8;">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="file-name">@selectedFile.FileName</div>
+                            <div class="file-meta-badges">
+                                <span class="file-badge">@selectedFile.FormattedSize</span>
+                                <span class="file-badge badge-accent">@selectedFile.PageCount @Loc["PagesCount"]</span>
+                                @if (inspection != null)
+                                {
+                                    @if (inspection.TotalExtractedWords > 0)
+                                    {
+                                        <span class="file-badge">@inspection.TotalExtractedWords.ToString("N0") @Loc["PdfWordWordsBadge"]</span>
+                                    }
+                                    @if (inspection.DetectedTableCount > 0)
+                                    {
+                                        <span class="file-badge">@inspection.DetectedTableCount @Loc["PdfWordTablesBadge"]</span>
+                                    }
+                                    @if (inspection.HasArabicContent)
+                                    {
+                                        <span class="file-badge" style="color: #059669; background: #ECFDF5; border-color: #A7F3D0;">
+                                            @Loc["PdfWordArabicBadge"]
+                                        </span>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="button" class="btn-lang" @onclick="ResetFileAsync" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-surface);">
+                        <span>@Loc["Remove"]</span>
+                    </button>
+                </div>
+
+                @if (inspection != null && (inspection.ScannedPageCount > 0 || inspection.GarbledPageCount > 0))
+                {
+                    int ocrNeedCount = scannedPageSet.Count + garbledPageSet.Count;
+                    bool ocrActive = options.OcrMode != PdfOcrMode.Disabled;
+                    <div style="margin-bottom: 1rem; padding: 0.75rem 1rem; background: @(ocrActive ? "#EFF6FF" : "#FFFBEB"); border: 1px solid @(ocrActive ? "#BFDBFE" : "#FDE68A"); border-radius: 8px; color: @(ocrActive ? "#1E40AF" : "#92400E"); font-size: 0.84rem; display: flex; align-items: flex-start; gap: 0.55rem;">
+                        <span style="font-size: 1rem; line-height: 1.2;">@(ocrActive ? "✨" : "⚠️")</span>
+                        <span>@(ocrActive ? Loc["PdfWordOcrReadyNotice"] : Loc["PdfWordScannedNotice"]) (@ocrNeedCount / @inspection.PageCount)</span>
+                    </div>
+                }
+
+                <!-- Page Selection Toolbar -->
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
+                    <span style="font-size: 0.88rem; font-weight: 700; color: var(--text-secondary);">
+                        @Loc["PagesSelectedForExport"] (@options.SelectedPages.Count / @selectedFile.PageCount)
+                    </span>
+                    <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center;">
+                        <button type="button" class="wm-preset-chip" @onclick="SelectAllPages">@Loc["SelectAll"]</button>
+                        <button type="button" class="wm-preset-chip" @onclick="ClearPageSelection">@Loc["ClearSelection"]</button>
+                        <input type="text"
+                               class="compact-input"
+                               style="width: 170px; padding: 0.32rem 0.55rem; font-size: 0.8rem;"
+                               placeholder="@Loc["RangePlaceholder"]"
+                               @bind="options.CustomRange"
+                               @bind:event="oninput" />
+                        <button type="button" class="wm-preset-chip" @onclick="ApplyCustomRangeSelection">@Loc["Apply"]</button>
+                    </div>
+                </div>
+
+                <!-- Lazy PDF Page Thumbnail Grid -->
+                <div id="pdf-to-word-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 0.9rem;">
+                    @for (int p = PageStart; p <= PageEnd; p++)
+                    {
+                        int pageNum = p;
+                        bool isSelected = options.SelectedPages.Contains(pageNum);
+                        bool isScanned = scannedPageSet.Contains(pageNum);
+                        bool isGarbled = garbledPageSet.Contains(pageNum);
+                        <div @key="pageNum"
+                             class="page-thumbnail-card clickable-card"
+                             style="@(isSelected ? "border-color: #1D4ED8; background: #EFF6FF;" : "opacity: 0.58;")"
+                             @onclick="() => TogglePageSelection(pageNum, !isSelected)">
+                            <div class="page-card-header">
+                                <span class="page-index-pill">@Loc["Page"] @pageNum</span>
+                                <div style="display: flex; align-items: center; gap: 0.35rem;">
+                                    @if (isScanned)
+                                    {
+                                        <span style="font-size: 0.68rem; font-weight: 700; padding: 0.1rem 0.38rem; border-radius: 999px; background: #FEF3C7; color: #B45309;">
+                                            @Loc["PdfWordScannedBadge"]
+                                        </span>
+                                    }
+                                    else if (isGarbled)
+                                    {
+                                        <span style="font-size: 0.68rem; font-weight: 700; padding: 0.1rem 0.38rem; border-radius: 999px; background: #FEE2E2; color: #B91C1C;">
+                                            @Loc["PdfWordGarbledBadge"]
+                                        </span>
+                                    }
+                                    <input type="checkbox"
+                                           checked="@isSelected"
+                                           style="width: 16px; height: 16px; accent-color: #1D4ED8;"
+                                           @onclick:stopPropagation="true"
+                                           @onchange="(e) => TogglePageSelection(pageNum, e.Value is bool b && b)" />
+                                </div>
+                            </div>
+                            <div class="preview-canvas-holder" data-pdf-page="@pageNum" style="width: 100%; min-height: 145px; display: flex; align-items: center; justify-content: center; background: #FFFFFF; border-radius: 6px; overflow: hidden; border: 1px solid var(--border-subtle);">
+                                <img class="page-thumbnail-canvas" alt="Page @pageNum" style="width: 100%; height: auto; display: block;" />
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                @if (TotalGridPages > 1)
+                {
+                    <div style="display: flex; justify-content: center; align-items: center; gap: 0.65rem; margin-top: 1.1rem;">
+                        <button type="button" class="wm-preset-chip" disabled="@(currentGridPage <= 1)" @onclick="() => GoToGridPageAsync(currentGridPage - 1)">‹</button>
+                        <span style="font-size: 0.84rem; font-weight: 600; color: var(--text-secondary);">@currentGridPage / @TotalGridPages</span>
+                        <button type="button" class="wm-preset-chip" disabled="@(currentGridPage >= TotalGridPages)" @onclick="() => GoToGridPageAsync(currentGridPage + 1)">›</button>
+                    </div>
+                }
+            </div>
+
+            <!-- Right Sidebar: Conversion Mode, Local OCR, BiDi Direction & Options -->
+            <aside class="watermark-sidebar">
+                <div class="watermark-sidebar-header">
+                    @Loc["PageSetupTitle"]
+                </div>
+
+                <div class="watermark-sidebar-body">
+                    <!-- 2-Card Layout Mode Selector -->
+                    <div class="wm-section" style="gap: 0.55rem;">
+                        <label class="wm-label">@Loc["PdfWordModeLabel"]</label>
+
+                        <label class="radio-card @(options.LayoutMode == PdfToWordLayoutMode.FlowingEditable ? "active" : "")"
+                               style="cursor: pointer; padding: 0.75rem;"
+                               @onclick="() => options.LayoutMode = PdfToWordLayoutMode.FlowingEditable">
+                            <input type="radio" name="pdfWordLayoutMode" checked="@(options.LayoutMode == PdfToWordLayoutMode.FlowingEditable)" />
+                            <div>
+                                <div style="font-weight: 700; font-size: 0.88rem;">@Loc["PdfWordModeFlowTitle"]</div>
+                                <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.15rem;">@Loc["PdfWordModeFlowDesc"]</div>
+                            </div>
+                        </label>
+
+                        <label class="radio-card @(options.LayoutMode == PdfToWordLayoutMode.ExactFrames ? "active" : "")"
+                               style="cursor: pointer; padding: 0.75rem;"
+                               @onclick="() => options.LayoutMode = PdfToWordLayoutMode.ExactFrames">
+                            <input type="radio" name="pdfWordLayoutMode" checked="@(options.LayoutMode == PdfToWordLayoutMode.ExactFrames)" />
+                            <div>
+                                <div style="font-weight: 700; font-size: 0.88rem;">@Loc["PdfWordModeExactTitle"]</div>
+                                <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.15rem;">@Loc["PdfWordModeExactDesc"]</div>
+                            </div>
+                        </label>
+                    </div>
+
+                    <!-- Local Offline OCR Mode -->
+                    <div class="wm-section">
+                        <label class="wm-label">@Loc["PdfWordOcrSectionLabel"]</label>
+                        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem;">
+                            <button type="button"
+                                    class="layer-card @(options.OcrMode == PdfOcrMode.Auto ? "active" : "")"
+                                    style="font-size: 0.76rem; padding: 0.45rem 0.25rem;"
+                                    @onclick="() => options.OcrMode = PdfOcrMode.Auto">
+                                @Loc["PdfWordOcrAuto"]
+                            </button>
+                            <button type="button"
+                                    class="layer-card @(options.OcrMode == PdfOcrMode.ForceAllPages ? "active" : "")"
+                                    style="font-size: 0.76rem; padding: 0.45rem 0.25rem;"
+                                    @onclick="() => options.OcrMode = PdfOcrMode.ForceAllPages">
+                                @Loc["PdfWordOcrForce"]
+                            </button>
+                            <button type="button"
+                                    class="layer-card @(options.OcrMode == PdfOcrMode.Disabled ? "active" : "")"
+                                    style="font-size: 0.76rem; padding: 0.45rem 0.25rem;"
+                                    @onclick="() => options.OcrMode = PdfOcrMode.Disabled">
+                                @Loc["PdfWordOcrOff"]
+                            </button>
+                        </div>
+
+                        @if (options.OcrMode != PdfOcrMode.Disabled)
+                        {
+                            <div style="margin-top: 0.55rem;">
+                                <label class="wm-label" style="font-size: 0.78rem; margin-bottom: 0.3rem;">@Loc["PdfWordOcrLangLabel"]</label>
+                                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.35rem;">
+                                    <button type="button"
+                                            class="layer-card @(options.OcrLanguage == PdfOcrLanguage.ArabicAndEnglish ? "active" : "")"
+                                            style="font-size: 0.73rem; padding: 0.4rem 0.2rem;"
+                                            @onclick="() => options.OcrLanguage = PdfOcrLanguage.ArabicAndEnglish">
+                                        @Loc["PdfWordOcrLangBoth"]
+                                    </button>
+                                    <button type="button"
+                                            class="layer-card @(options.OcrLanguage == PdfOcrLanguage.ArabicOnly ? "active" : "")"
+                                            style="font-size: 0.73rem; padding: 0.4rem 0.2rem;"
+                                            @onclick="() => options.OcrLanguage = PdfOcrLanguage.ArabicOnly">
+                                        @Loc["PdfWordOcrLangAr"]
+                                    </button>
+                                    <button type="button"
+                                            class="layer-card @(options.OcrLanguage == PdfOcrLanguage.EnglishOnly ? "active" : "")"
+                                            style="font-size: 0.73rem; padding: 0.4rem 0.2rem;"
+                                            @onclick="() => options.OcrLanguage = PdfOcrLanguage.EnglishOnly">
+                                        @Loc["PdfWordOcrLangEn"]
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <!-- BiDi Text & Table Direction -->
+                    <div class="wm-section">
+                        <label class="wm-label">@Loc["PdfWordDirectionLabel"]</label>
+                        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem;">
+                            <button type="button"
+                                    class="layer-card @(options.DirectionMode == PdfToWordDirectionMode.Auto ? "active" : "")"
+                                    style="font-size: 0.78rem; padding: 0.45rem 0.3rem;"
+                                    @onclick="() => options.DirectionMode = PdfToWordDirectionMode.Auto">
+                                @Loc["PdfWordDirAuto"]
+                            </button>
+                            <button type="button"
+                                    class="layer-card @(options.DirectionMode == PdfToWordDirectionMode.Rtl ? "active" : "")"
+                                    style="font-size: 0.78rem; padding: 0.45rem 0.3rem;"
+                                    @onclick="() => options.DirectionMode = PdfToWordDirectionMode.Rtl">
+                                @Loc["PdfWordDirRtl"]
+                            </button>
+                            <button type="button"
+                                    class="layer-card @(options.DirectionMode == PdfToWordDirectionMode.Ltr ? "active" : "")"
+                                    style="font-size: 0.78rem; padding: 0.45rem 0.3rem;"
+                                    @onclick="() => options.DirectionMode = PdfToWordDirectionMode.Ltr">
+                                @Loc["PdfWordDirLtr"]
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Extraction Toggles -->
+                    <div class="wm-section" style="gap: 0.55rem;">
+                        <label class="wm-label">@Loc["PdfWordOptionsLabel"]</label>
+
+                        @if (options.LayoutMode == PdfToWordLayoutMode.FlowingEditable)
+                        {
+                            <label style="display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; cursor: pointer;">
+                                <input type="checkbox" @bind="options.DetectTables" style="width: 16px; height: 16px; accent-color: #1D4ED8;" />
+                                <span>@Loc["PdfWordDetectTables"]</span>
+                            </label>
+
+                            <label style="display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; cursor: pointer;">
+                                <input type="checkbox" @bind="options.DetectHeadersAndFooters" style="width: 16px; height: 16px; accent-color: #1D4ED8;" />
+                                <span>@Loc["PdfWordDetectHeadersFooters"]</span>
+                            </label>
+                        }
+
+                        <label style="display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; cursor: pointer;">
+                            <input type="checkbox" @bind="options.IncludeImages" style="width: 16px; height: 16px; accent-color: #1D4ED8;" />
+                            <span>@Loc["PdfWordIncludeImages"]</span>
+                        </label>
+
+                        <label style="display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; cursor: pointer;">
+                            <input type="checkbox" @bind="options.PreservePageBreaks" style="width: 16px; height: 16px; accent-color: #1D4ED8;" />
+                            <span>@Loc["PdfWordPreservePageBreaks"]</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="watermark-sidebar-footer">
+                    <button type="button"
+                            class="btn-primary-action"
+                            disabled="@(isProcessing || options.SelectedPages.Count == 0)"
+                            @onclick="ExecuteConversionAsync">
+                        @if (isProcessing)
+                        {
+                            <span>@Loc["Processing"] (@convertProgressPercent%)</span>
+                        }
+                        else
+                        {
+                            <span>@Loc["PdfWordConvertBtn"]</span>
+                        }
+                    </button>
+
+                    @if (isProcessing)
+                    {
+                        <div class="mnshor-progress-wrap">
+                            <div class="mnshor-progress-header">
+                                <span>@convertStatusText</span>
+                                <span>@convertProgressPercent%</span>
+                            </div>
+                            <div class="mnshor-progress-track">
+                                <div class="mnshor-progress-fill" style="width: @(convertProgressPercent)%;"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </aside>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div style="margin-top: 1.25rem; padding: 0.85rem 1.25rem; background: var(--danger-surface); border: 1px solid var(--danger-border); border-radius: 8px; color: var(--danger); font-size: 0.9rem;">
+            @errorMessage
+        </div>
+    }
+
+    @if (lastResult != null && lastResult.Success)
+    {
+        <div class="telemetry-card">
+            <div class="telemetry-header">
+                <span style="display: flex; align-items: center; gap: 0.4rem;">
+                    <span>✓ @Loc["PdfWordSuccess"]</span>
+                </span>
+                <span class="telemetry-speed">⚡ @lastResult.ElapsedMilliseconds @Loc["Milliseconds"]</span>
+            </div>
+            <div class="telemetry-summary">@lastResult.Summary</div>
+            <div class="telemetry-note">@Loc["ZeroDiskIoNotice"]</div>
+            <div style="margin-top: 0.35rem;">
+                <button type="button" class="btn-primary-action" style="padding: 0.65rem 1.5rem; font-size: 0.92rem; width: auto;" @onclick="DownloadAgainAsync">
+                    <span>@Loc["DownloadResult"] (@lastResult.OutputFileName)</span>
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private const int PagesPerGridView = 24;
+
+    private readonly FileUploadProgressState uploadState = new();
+    private PdfToWordOptions options = new();
+    private DocumentItem? selectedFile;
+    private PdfToWordInspectionInfo? inspection;
+    private HashSet<int> scannedPageSet = new();
+    private HashSet<int> garbledPageSet = new();
+    private DotNetObjectReference<PdfToWord>? _dotNetRef;
+
+    private bool isInspectingFile = false;
+    private string inspectingFileName = string.Empty;
+
+    private bool isProcessing = false;
+    private int convertProgressPercent = 0;
+    private string convertStatusText = string.Empty;
+    private int activeOcrPageIndex = 0;
+    private int activeOcrTotalPages = 0;
+
+    private bool needsPreviewInit = false;
+    private bool needsPreviewSync = false;
+    private int currentGridPage = 1;
+
+    private string? errorMessage;
+    private ExecutionResult? lastResult;
+
+    private int TotalGridPages => selectedFile == null ? 1 : Math.Max(1, (int)Math.Ceiling(selectedFile.PageCount / (double)PagesPerGridView));
+    private int PageStart => (currentGridPage - 1) * PagesPerGridView + 1;
+    private int PageEnd => selectedFile == null ? 0 : Math.Min(selectedFile.PageCount, currentGridPage * PagesPerGridView);
+
+    protected override void OnInitialized()
+    {
+        Loc.OnChange += StateHasChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (needsPreviewInit && selectedFile != null)
+        {
+            needsPreviewInit = false;
+            try
+            {
+                await JS.InvokeVoidAsync("mnshor.initLazyPdfPreview", "pdf-to-word-grid", selectedFile.Data);
+            }
+            catch { }
+        }
+        else if (needsPreviewSync && selectedFile != null)
+        {
+            needsPreviewSync = false;
+            try
+            {
+                await JS.InvokeVoidAsync("mnshor.syncLazyThumbnails", "pdf-to-word-grid");
+            }
+            catch { }
+        }
+    }
+
+    [JSInvokable]
+    public Task OnOcrWorkerProgress(int pageNum, string status, int pct)
+    {
+        if (!isProcessing) return Task.CompletedTask;
+
+        bool isRecognizing = status.Contains("recogniz", StringComparison.OrdinalIgnoreCase);
+        if (isRecognizing && activeOcrTotalPages > 0)
+        {
+            double pageSlice = 72.0 / activeOcrTotalPages;
+            int overall = 10 + (int)Math.Round((activeOcrPageIndex * pageSlice) + (pct / 100.0) * pageSlice);
+            convertProgressPercent = Math.Clamp(overall, 10, 84);
+            convertStatusText = $"{Loc["PdfWordOcrRecognizingPage"]} {pageNum} ({activeOcrPageIndex + 1}/{activeOcrTotalPages}) — {pct}%";
+        }
+        else
+        {
+            convertStatusText = $"{Loc["PdfWordOcrLoadingEngine"]} ({pct}%)";
+            convertProgressPercent = Math.Clamp(4 + (int)Math.Round(pct * 0.06), 4, 12);
+        }
+
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OnFileSelectedAsync(InputFileChangeEventArgs e)
+    {
+        errorMessage = null;
+        lastResult = null;
+        var file = e.File;
+
+        if (!file.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            errorMessage = "Please select a valid PDF (.pdf) file.";
+            return;
+        }
+
+        try
+        {
+            await DisposePdfPreviewSafeAsync();
+
+            var data = await BrowserFileReader.ReadWithProgressAsync(
+                file,
+                maxAllowedSize: 500L * 1024 * 1024,
+                uploadState,
+                () => InvokeAsync(StateHasChanged));
+
+            uploadState.Reset();
+            isInspectingFile = true;
+            inspectingFileName = file.Name;
+            StateHasChanged();
+            await Task.Yield();
+
+            var inspectResult = await Task.Run(() => PdfToWordConverter.InspectPdf(data));
+            if (!inspectResult.IsValid || inspectResult.PageCount <= 0)
+            {
+                errorMessage = inspectResult.ErrorMessage ?? "Invalid or encrypted PDF file.";
+                return;
+            }
+
+            inspection = inspectResult;
+            scannedPageSet = inspectResult.ScannedPageNumbers.ToHashSet();
+            garbledPageSet = inspectResult.GarbledPageNumbers.ToHashSet();
+
+            selectedFile = new DocumentItem
+            {
+                FileName = file.Name,
+                ContentType = file.ContentType,
+                Size = file.Size,
+                Data = data,
+                PageCount = inspectResult.PageCount
+            };
+
+            options = new PdfToWordOptions
+            {
+                SelectedPages = Enumerable.Range(1, inspectResult.PageCount).ToHashSet()
+            };
+
+            currentGridPage = 1;
+            needsPreviewInit = true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading {file.Name}: {ex.Message}";
+        }
+        finally
+        {
+            uploadState.Reset();
+            isInspectingFile = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ResetFileAsync()
+    {
+        await DisposePdfPreviewSafeAsync();
+        selectedFile = null;
+        inspection = null;
+        scannedPageSet.Clear();
+        garbledPageSet.Clear();
+        lastResult = null;
+        errorMessage = null;
+        currentGridPage = 1;
+    }
+
+    private void TogglePageSelection(int pageNumber, bool selected)
+    {
+        if (selected)
+            options.SelectedPages.Add(pageNumber);
+        else
+            options.SelectedPages.Remove(pageNumber);
+    }
+
+    private void SelectAllPages()
+    {
+        if (selectedFile == null) return;
+        options.SelectedPages = Enumerable.Range(1, selectedFile.PageCount).ToHashSet();
+    }
+
+    private void ClearPageSelection()
+    {
+        options.SelectedPages.Clear();
+    }
+
+    private void ApplyCustomRangeSelection()
+    {
+        if (selectedFile == null || string.IsNullOrWhiteSpace(options.CustomRange))
+            return;
+
+        var parsed = ParsePageRanges(options.CustomRange, selectedFile.PageCount);
+        if (parsed.Count > 0)
+        {
+            options.SelectedPages = parsed;
+            errorMessage = null;
+        }
+    }
+
+    private static HashSet<int> ParsePageRanges(string input, int maxPage)
+    {
+        var set = new HashSet<int>();
+        var parts = input.Split([',', '،', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        foreach (var part in parts)
+        {
+            var dashIdx = part.IndexOf('-');
+            if (dashIdx > 0 && dashIdx < part.Length - 1)
+            {
+                if (int.TryParse(part[..dashIdx].Trim(), out int start) &&
+                    int.TryParse(part[(dashIdx + 1)..].Trim(), out int end))
+                {
+                    if (start > end) (start, end) = (end, start);
+                    for (int p = Math.Max(1, start); p <= Math.Min(maxPage, end); p++)
+                    {
+                        set.Add(p);
+                    }
+                }
+            }
+            else if (int.TryParse(part, out int single) && single >= 1 && single <= maxPage)
+            {
+                set.Add(single);
+            }
+        }
+
+        return set;
+    }
+
+    private Task GoToGridPageAsync(int page)
+    {
+        if (page < 1 || page > TotalGridPages)
+            return Task.CompletedTask;
+
+        currentGridPage = page;
+        needsPreviewSync = true;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private async Task ExecuteConversionAsync()
+    {
+        if (selectedFile == null || options.SelectedPages.Count == 0)
+            return;
+
+        errorMessage = null;
+        lastResult = null;
+        isProcessing = true;
+        convertProgressPercent = 4;
+        convertStatusText = Loc["PdfWordReconstructing"];
+        StateHasChanged();
+        await Task.Yield();
+
+        try
+        {
+            var pagesToOcr = options.OcrMode switch
+            {
+                PdfOcrMode.ForceAllPages => options.SelectedPages.OrderBy(p => p).ToList(),
+                PdfOcrMode.Auto => options.SelectedPages
+                    .Where(p => scannedPageSet.Contains(p) || garbledPageSet.Contains(p))
+                    .OrderBy(p => p)
+                    .ToList(),
+                _ => new List<int>()
+            };
+
+            var ocrResults = new List<PdfOcrPageResult>();
+            var fallbacks = new List<PdfRenderedFallbackPage>();
+
+            if (pagesToOcr.Count > 0)
+            {
+                _dotNetRef ??= DotNetObjectReference.Create(this);
+                activeOcrTotalPages = pagesToOcr.Count;
+                string langCode = options.GetTesseractLangCode();
+
+                try
+                {
+                    convertStatusText = Loc["PdfWordOcrLoadingEngine"];
+                    StateHasChanged();
+
+                    await JS.InvokeAsync<int>("mnshor.openPdfForOcr", selectedFile.Data);
+                    for (int i = 0; i < pagesToOcr.Count; i++)
+                    {
+                        activeOcrPageIndex = i;
+                        int pNum = pagesToOcr[i];
+                        convertStatusText = $"{Loc["PdfWordOcrRecognizingPage"]} {pNum} ({i + 1}/{pagesToOcr.Count})";
+                        StateHasChanged();
+
+                        var pageOcr = await JS.InvokeAsync<PdfOcrPageResult?>(
+                            "mnshor.ocrSinglePdfPage",
+                            pNum,
+                            langCode,
+                            _dotNetRef);
+
+                        if (pageOcr != null && pageOcr.Lines is { Count: > 0 })
+                        {
+                            ocrResults.Add(pageOcr);
+                        }
+                    }
+                }
+                finally
+                {
+                    try { await JS.InvokeVoidAsync("mnshor.closePdfForOcr"); } catch { }
+                }
+            }
+
+            // For scanned pages where OCR was disabled or yielded zero text, render crisp high-res PNG fallbacks
+            var ocrSuccessPages = ocrResults.Select(o => o.PageNumber).ToHashSet();
+            var scannedFallbackPages = options.SelectedPages
+                .Where(p => scannedPageSet.Contains(p) && !ocrSuccessPages.Contains(p))
+                .OrderBy(p => p)
+                .ToList();
+
+            if (scannedFallbackPages.Count > 0)
+            {
+                try
+                {
+                    await JS.InvokeAsync<int>("mnshor.openPdfForImages", selectedFile.Data);
+                    for (int i = 0; i < scannedFallbackPages.Count; i++)
+                    {
+                        int pNum = scannedFallbackPages[i];
+                        convertStatusText = $"{Loc["StageRenderingPages"]} ({i + 1}/{scannedFallbackPages.Count})";
+                        convertProgressPercent = Math.Clamp(10 + (int)Math.Round(((i + 1) / (double)scannedFallbackPages.Count) * 40.0), 10, 50);
+                        StateHasChanged();
+
+                        var dto = await JS.InvokeAsync<JsRenderedScannedDto?>(
+                            "mnshor.renderSinglePdfPageToImage",
+                            pNum,
+                            2.25f,
+                            "image/png",
+                            0.92f);
+
+                        if (dto != null && !string.IsNullOrEmpty(dto.ImageBase64))
+                        {
+                            fallbacks.Add(new PdfRenderedFallbackPage
+                            {
+                                PageNumber = pNum,
+                                ImageBytes = Convert.FromBase64String(dto.ImageBase64),
+                                MimeType = "image/png"
+                            });
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    try { await JS.InvokeVoidAsync("mnshor.closePdfForImages"); } catch { }
+                }
+            }
+
+            int basePct = pagesToOcr.Count > 0 ? 85 : (scannedFallbackPages.Count > 0 ? 55 : 15);
+            var progress = new Progress<(int Current, int Total, string Stage)>(p =>
+            {
+                int pct = basePct + (int)Math.Round((p.Current / (double)Math.Max(1, p.Total)) * (98 - basePct));
+                convertProgressPercent = Math.Clamp(pct, basePct, 98);
+                convertStatusText = $"{Loc["PdfWordReconstructing"]} ({p.Current}/{p.Total})";
+                _ = InvokeAsync(StateHasChanged);
+            });
+
+            lastResult = await PdfToWordConverter.ConvertPdfToDocxAsync(
+                selectedFile,
+                options,
+                fallbacks,
+                progress,
+                ocrResults);
+
+            if (lastResult.Success)
+            {
+                convertProgressPercent = 100;
+                StateHasChanged();
+                await DownloadResultAsync(lastResult);
+            }
+            else
+            {
+                errorMessage = lastResult.ErrorMessage;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task DownloadAgainAsync()
+    {
+        if (lastResult != null && lastResult.Success)
+        {
+            await DownloadResultAsync(lastResult);
+        }
+    }
+
+    private async Task DownloadResultAsync(ExecutionResult result)
+    {
+        await JS.InvokeVoidAsync("mnshor.downloadFileFromByteArray", result.OutputFileName, result.ContentType, result.OutputData);
+    }
+
+    private async Task DisposePdfPreviewSafeAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("mnshor.disposePdfPreview");
+        }
+        catch { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Loc.OnChange -= StateHasChanged;
+        _dotNetRef?.Dispose();
+        _dotNetRef = null;
+        await DisposePdfPreviewSafeAsync();
+        try { await JS.InvokeVoidAsync("mnshor.closePdfForOcr"); } catch { }
+    }
+
+    private sealed class JsRenderedScannedDto
+    {
+        public int PageNumber { get; set; }
+        public string? ImageBase64 { get; set; }
+    }
+}

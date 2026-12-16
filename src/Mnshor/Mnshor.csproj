@@ -29,12 +29,18 @@
     <ServiceWorker Include="wwwroot\service-worker.js" PublishedContent="wwwroot\service-worker.published.js" />
   </ItemGroup>
 
-  <!-- Lazy-load heavy Office assemblies only when users visit Word, Excel/Markdown, or PowerPoint routes -->
+  <!-- Lazy-load heavy Office & PDF layout assemblies only when users visit Word, Excel/Markdown, or PowerPoint routes -->
   <ItemGroup>
     <BlazorWebAssemblyLazyLoad Include="DocumentFormat.OpenXml.wasm" />
     <BlazorWebAssemblyLazyLoad Include="DocumentFormat.OpenXml.Framework.wasm" />
     <BlazorWebAssemblyLazyLoad Include="OfficeIMO.PowerPoint.wasm" />
     <BlazorWebAssemblyLazyLoad Include="OfficeIMO.PowerPoint.Pdf.wasm" />
+    <BlazorWebAssemblyLazyLoad Include="UglyToad.PdfPig.Core.wasm" />
+    <BlazorWebAssemblyLazyLoad Include="UglyToad.PdfPig.Tokens.wasm" />
+    <BlazorWebAssemblyLazyLoad Include="UglyToad.PdfPig.Tokenization.wasm" />
+    <BlazorWebAssemblyLazyLoad Include="UglyToad.PdfPig.Package.wasm" />
+    <BlazorWebAssemblyLazyLoad Include="UglyToad.PdfPig.Fonts.wasm" />
+    <BlazorWebAssemblyLazyLoad Include="UglyToad.PdfPig.wasm" />
   </ItemGroup>
 
 </Project>

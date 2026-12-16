@@ -11,6 +11,7 @@
   <url><loc>https://mnshor.ai/reorder</loc><priority>0.8</priority></url>
   <url><loc>https://mnshor.ai/metadata</loc><priority>0.8</priority></url>
   <url><loc>https://mnshor.ai/page-numbers</loc><priority>0.8</priority></url>
+  <url><loc>https://mnshor.ai/pdf-to-word</loc><priority>0.9</priority></url>
   <url><loc>https://mnshor.ai/word-to-pdf</loc><priority>0.9</priority></url>
   <url><loc>https://mnshor.ai/excel-markdown-to-pdf</loc><priority>0.8</priority></url>
   <url><loc>https://mnshor.ai/powerpoint-pdf</loc><priority>0.8</priority></url>

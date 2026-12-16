@@ -18,8 +18,8 @@ async function onInstall(event) {
     const assets = self.assetsManifest.assets
         .filter(asset => offlineAssetsInclude.some(pattern => pattern.test(asset.url)))
         .filter(asset => !offlineAssetsExclude.some(pattern => pattern.test(asset.url)))
-        // Do not eagerly pre-cache bundled fonts so initial boot stays lean; fonts cache lazily on first fetch
-        .filter(asset => !asset.url.startsWith('fonts/'));
+        // Do not eagerly pre-cache bundled fonts or local OCR models so initial boot stays lean; both cache lazily on first fetch
+        .filter(asset => !asset.url.startsWith('fonts/') && !asset.url.startsWith('ocr/'));
 
     // Cache assets safely without letting a single mismatched asset block SW activation
     await Promise.allSettled(assets.map(async asset => {
