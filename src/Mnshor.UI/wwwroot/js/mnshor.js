@@ -529,6 +529,7 @@ window.mnshor._ensurePdfJsReady = async function () {
     if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = '_content/Mnshor.UI/js/pdf.worker.min.mjs';
     }
+    return true;
 };
 
 window.mnshor.openPdfForPptx = async function (byteArray) {
@@ -1368,7 +1369,7 @@ window.mnshor.openPdfForOcr = async function (byteArray) {
     if (!ok) throw new Error('PDF.js engine is not initialized.');
 
     const loadingTask = window.pdfjsLib.getDocument({
-        data: byteArray.slice(0),
+        data: byteArray instanceof Uint8Array ? byteArray.slice(0) : new Uint8Array(byteArray),
         wasmUrl: window.mnshor.pdfWasmUrl || '_content/Mnshor.UI/js/pdfjs/wasm/'
     });
     window.mnshor._ocrPdfTask = loadingTask;
@@ -1388,9 +1389,9 @@ window.mnshor.ocrSinglePdfPage = async function (pageNum, langCode, dotNetRef) {
         const page = await window.mnshor._ocrPdfDoc.getPage(pageNum);
         const baseViewport = page.getViewport({ scale: 1.0 });
 
-        // Target ~200-220 DPI while capping max side to 2500px for mobile RAM safety
+        // Target ~210-240 DPI while capping max side to 2500px for mobile RAM safety
         const maxDim = Math.max(baseViewport.width, baseViewport.height, 1);
-        const scale = Math.max(1.6, Math.min(2.85, 2500.0 / maxDim));
+        const scale = Math.max(1.8, Math.min(3.0, 2500.0 / maxDim));
         const viewport = page.getViewport({ scale });
 
         const canvas = document.createElement('canvas');
@@ -1402,7 +1403,28 @@ window.mnshor.ocrSinglePdfPage = async function (pageNum, langCode, dotNetRef) {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, viewport }).promise;
 
-        // Enhance contrast & paper background while keeping anti-aliased Arabic dots intact
+        // Primary Engine: PaddleOCR v5 ONNX (WebGPU + WASM SIMD) with Auto-Orientation (0/90/180/270)
+        if (window.mnshor.paddleOcr && typeof window.mnshor.paddleOcr.recognizeCanvas === 'function') {
+            try {
+                const paddleResult = await window.mnshor.paddleOcr.recognizeCanvas(
+                    canvas,
+                    baseViewport.width,
+                    baseViewport.height,
+                    langCode,
+                    pageNum,
+                    dotNetRef);
+
+                if (paddleResult && Array.isArray(paddleResult.lines) && paddleResult.lines.length > 0) {
+                    canvas.width = 0;
+                    canvas.height = 0;
+                    return paddleResult;
+                }
+            } catch (paddleErr) {
+                console.warn('[Mnshor OCR] PaddleOCR v5 fallback to Tesseract:', paddleErr);
+            }
+        }
+
+        // Automatic Fallback Engine: Tesseract.js v7 LSTM WASM
         window.mnshor._enhanceCanvasForOcr(ctx, canvas.width, canvas.height);
 
         const worker = await window.mnshor._getOrCreateOcrWorker(langCode);

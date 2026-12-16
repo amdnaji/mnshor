@@ -264,6 +264,12 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
 
                     if (hasOcr && ocrData != null)
                     {
+                        // Adopt OCR-corrected page dimensions when Auto-Orientation rotated a sideways scan (e.g., Landscape certificate)
+                        if (ocrData.PageWidthPt > 36 && ocrData.PageHeightPt > 36)
+                        {
+                            pageW = ocrData.PageWidthPt;
+                            pageH = ocrData.PageHeightPt;
+                        }
                         lines = BuildLinesAndGlyphsFromOcr(ocrData, primitives, options.DirectionMode);
                         // Remove full-page background scan bitmaps when OCR successfully extracted editable text
                         if (options.LayoutMode == PdfToWordLayoutMode.FlowingEditable)
