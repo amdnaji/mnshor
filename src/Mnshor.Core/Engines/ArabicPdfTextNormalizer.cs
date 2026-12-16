@@ -40,6 +40,11 @@ public static class ArabicPdfTextNormalizer
         public required bool IsItalic { get; init; }
         public required string ColorHex { get; init; }
         public required bool IsRtl { get; init; }
+        /// <summary>
+        /// Horizontal character width scaling percentage (68..100) for substituted narrow/condensed fonts
+        /// (e.g. HRSD -> Tahoma), matching the original PDF's exact glyph density via OpenXML &lt;w:w&gt;.
+        /// </summary>
+        public int WidthScalePercent { get; init; } = 100;
     }
 
     public sealed class ReconstructedLine
@@ -222,9 +227,10 @@ public static class ArabicPdfTextNormalizer
     }
 
     /// <summary>
-    /// Normalizes a single PDF glyph string to canonical Unicode while avoiding FormKC's
-    /// space-injection bug on Presentation Form harakat (U+FE70..U+FE7F -> U+0020 + haraka)
-    /// and stripping illegal XML 1.0 control characters (e.g., 0x00 .notdef glyphs).
+    /// Normalizes a single PDF glyph string to canonical Unicode using pure-C# lookup tables
+    /// (100% Blazor WebAssembly safe — avoids NormalizationForm.FormKC which throws
+    /// Argument_UnsupportedNormalizationFormInBrowser in browser runtimes), avoids FormKC's
+    /// space-injection bug on Presentation Form harakat (U+FE70..U+FE7F), and strips illegal XML chars.
     /// </summary>
     public static string NormalizeGlyphText(string raw)
     {
@@ -235,28 +241,13 @@ public static class ArabicPdfTextNormalizer
         if (string.IsNullOrEmpty(raw))
             return string.Empty;
 
-        // Handle Arabic Presentation Forms-B isolated/medial tashkeel (U+FE70..U+FE7F)
-        // which FormKC decomposes into ' ' (U+0020) or 'ـ' (U+0640) + combining mark.
-        if (raw.Length == 1 && raw[0] >= '\uFE70' && raw[0] <= '\uFE7F')
-        {
-            string decomposed = raw.Normalize(NormalizationForm.FormKC);
-            var sbHarakat = new StringBuilder(decomposed.Length);
-            foreach (char ch in decomposed)
-            {
-                if (ch != ' ' && ch != '\u0640')
-                    sbHarakat.Append(ch);
-            }
-            return sbHarakat.ToString();
-        }
-
-        // Normalize Latin typographic ligatures (U+FB00..U+FB06: ff, fi, fl, ffi, ffl)
-        // and Arabic Presentation Forms A & B (U+FB50..U+FDFF, U+FE70..U+FEFF)
         bool needsNormalize = false;
         foreach (char ch in raw)
         {
-            if ((ch >= '\uFB00' && ch <= '\uFDFF') ||
+            if ((ch >= '\uE000' && ch <= '\uF8FF') ||
+                (ch >= '\uFB00' && ch <= '\uFDFF') ||
                 (ch >= '\uFE70' && ch <= '\uFEFF') ||
-                ch == '\u00AD' || ch == '\uFEFF')
+                ch == '\u00AD')
             {
                 needsNormalize = true;
                 break;
@@ -266,13 +257,122 @@ public static class ArabicPdfTextNormalizer
         if (!needsNormalize)
             return raw;
 
-        string normalized = raw.Normalize(NormalizationForm.FormKC);
-        if (normalized.IndexOfAny(['\u00AD', '\uFEFF']) >= 0)
+        var sb = new StringBuilder(raw.Length + 4);
+        foreach (char ch in raw)
         {
-            normalized = normalized.Replace("\u00AD", string.Empty).Replace("\uFEFF", string.Empty);
+            // Strip soft hyphens, BOM, and Private Use Area icon-font glyphs (Material Icons, FontAwesome, etc.)
+            if (ch == '\u00AD' || ch == '\uFEFF' || (ch >= '\uE000' && ch <= '\uF8FF'))
+                continue;
+
+            if (TryMapPresentationFormOrLigature(ch, out string? mapped))
+            {
+                sb.Append(mapped);
+            }
+            else
+            {
+                sb.Append(ch);
+            }
         }
 
-        return StripInvalidXmlChars(normalized);
+        return StripInvalidXmlChars(sb.ToString());
+    }
+
+    private static bool TryMapPresentationFormOrLigature(char ch, out string mapped)
+    {
+        // 1. Latin typographic ligatures (U+FB00..U+FB06)
+        if (ch >= '\uFB00' && ch <= '\uFB06')
+        {
+            mapped = ch switch
+            {
+                '\uFB00' => "ff",
+                '\uFB01' => "fi",
+                '\uFB02' => "fl",
+                '\uFB03' => "ffi",
+                '\uFB04' => "ffl",
+                '\uFB05' => "st",
+                '\uFB06' => "st",
+                _ => string.Empty
+            };
+            return true;
+        }
+
+        // 2. Arabic Presentation Forms-B tashkeel (U+FE70..U+FE7F) -> pure combining haraka without space/tatweel
+        if (ch >= '\uFE70' && ch <= '\uFE7F')
+        {
+            mapped = ch switch
+            {
+                '\uFE70' or '\uFE71' => "\u064B", // Fathatan
+                '\uFE72' => "\u064C",             // Dammatan
+                '\uFE73' => "\u0640",             // Tail fragment
+                '\uFE74' => "\u064D",             // Kasratan
+                '\uFE76' or '\uFE77' => "\u064E", // Fatha
+                '\uFE78' or '\uFE79' => "\u064F", // Damma
+                '\uFE7A' or '\uFE7B' => "\u0650", // Kasra
+                '\uFE7C' or '\uFE7D' => "\u0651", // Shadda
+                '\uFE7E' or '\uFE7F' => "\u0652", // Sukun
+                _ => string.Empty
+            };
+            return true;
+        }
+
+        // 3. Arabic Presentation Forms-B letters & Lam-Alef ligatures (U+FE80..U+FEFC)
+        if (ch >= '\uFE80' && ch <= '\uFEFC')
+        {
+            mapped = ch switch
+            {
+                '\uFE80' => "\u0621",                                           // ء
+                >= '\uFE81' and <= '\uFE82' => "\u0622",                        // آ
+                >= '\uFE83' and <= '\uFE84' => "\u0623",                        // أ
+                >= '\uFE85' and <= '\uFE86' => "\u0624",                        // ؤ
+                >= '\uFE87' and <= '\uFE88' => "\u0625",                        // إ
+                >= '\uFE89' and <= '\uFE8C' => "\u0626",                        // ئ
+                >= '\uFE8D' and <= '\uFE8E' => "\u0627",                        // ا
+                >= '\uFE8F' and <= '\uFE92' => "\u0628",                        // ب
+                >= '\uFE93' and <= '\uFE94' => "\u0629",                        // ة
+                >= '\uFE95' and <= '\uFE98' => "\u062A",                        // ت
+                >= '\uFE99' and <= '\uFE9C' => "\u062B",                        // ث
+                >= '\uFE9D' and <= '\uFEA0' => "\u062C",                        // ج
+                >= '\uFEA1' and <= '\uFEA4' => "\u062D",                        // ح
+                >= '\uFEA5' and <= '\uFEA8' => "\u062E",                        // خ
+                >= '\uFEA9' and <= '\uFEAA' => "\u062F",                        // د
+                >= '\uFEAB' and <= '\uFEAC' => "\u0630",                        // ذ
+                >= '\uFEAD' and <= '\uFEAE' => "\u0631",                        // ر
+                >= '\uFEAF' and <= '\uFEB0' => "\u0632",                        // ز
+                >= '\uFEB1' and <= '\uFEB4' => "\u0633",                        // س
+                >= '\uFEB5' and <= '\uFEB8' => "\u0634",                        // ش
+                >= '\uFEB9' and <= '\uFEBC' => "\u0635",                        // ص
+                >= '\uFEBD' and <= '\uFEC0' => "\u0636",                        // ض
+                >= '\uFEC1' and <= '\uFEC4' => "\u0637",                        // ط
+                >= '\uFEC5' and <= '\uFEC8' => "\u0638",                        // ظ
+                >= '\uFEC9' and <= '\uFECC' => "\u0639",                        // ع
+                >= '\uFECD' and <= '\uFED0' => "\u063A",                        // غ
+                >= '\uFED1' and <= '\uFED4' => "\u0641",                        // ف
+                >= '\uFED5' and <= '\uFED8' => "\u0642",                        // ق
+                >= '\uFED9' and <= '\uFEDC' => "\u0643",                        // ك
+                >= '\uFEDD' and <= '\uFEE0' => "\u0644",                        // ل
+                >= '\uFEE1' and <= '\uFEE4' => "\u0645",                        // م
+                >= '\uFEE5' and <= '\uFEE8' => "\u0646",                        // ن
+                >= '\uFEE9' and <= '\uFEEC' => "\u0647",                        // ه
+                >= '\uFEED' and <= '\uFEEE' => "\u0648",                        // و
+                >= '\uFEEF' and <= '\uFEF0' => "\u0649",                        // ى
+                >= '\uFEF1' and <= '\uFEF4' => "\u064A",                        // ي
+                >= '\uFEF5' and <= '\uFEF6' => "\u0644\u0622",                  // لآ
+                >= '\uFEF7' and <= '\uFEF8' => "\u0644\u0623",                  // لأ
+                >= '\uFEF9' and <= '\uFEFA' => "\u0644\u0625",                  // لإ
+                >= '\uFEFB' and <= '\uFEFC' => "\u0644\u0627",                  // لا
+                _ => string.Empty
+            };
+            return mapped.Length > 0;
+        }
+
+        // 4. Complete Unicode Arabic Presentation Forms-A decomposition (U+FB50..U+FDFF)
+        if (ch >= '\uFB50' && ch <= '\uFDFF')
+        {
+            return ArabicPresentationFormsTable.TryMap(ch, out mapped);
+        }
+
+        mapped = string.Empty;
+        return false;
     }
 
     /// <summary>
@@ -314,10 +414,21 @@ public static class ArabicPdfTextNormalizer
                 baseGlyphs.Add(g);
         }
 
-        if (baseGlyphs.Count == 0 && combiningMarks.Count > 0)
+        // If a line contains ONLY combining marks/tashkeel with no base letters, skip it
+        if (baseGlyphs.Count == 0)
         {
-            baseGlyphs.AddRange(combiningMarks);
-            combiningMarks.Clear();
+            return new ReconstructedLine
+            {
+                PlainText = string.Empty,
+                Runs = Array.Empty<ReconstructedTextRun>(),
+                IsRtl = directionOverride == Models.PdfToWordDirectionMode.Rtl,
+                Left = 0,
+                Right = 0,
+                Bottom = 0,
+                Top = 0,
+                DominantFontSize = 11,
+                DominantBold = false
+            };
         }
 
         // Sort base glyphs strictly from Left to Right (visual X ascending)
@@ -406,8 +517,24 @@ public static class ArabicPdfTextNormalizer
         // Reorder tokens & intra-token glyphs according to BiDi rules
         var orderedTokens = OrderVisualTokensLogically(visualWords, isRtlLine);
 
+        // Compute average glyph width-per-em on this line so substituted condensed fonts (e.g. HRSD)
+        // preserve their exact horizontal visual proportion in Word via <w:w w:val="..."/>.
+        double widthPerEmSum = 0;
+        int widthPerEmCount = 0;
+        foreach (var g in baseGlyphs)
+        {
+            if (string.IsNullOrWhiteSpace(g.Text) || g.FontSize <= 0) continue;
+            double gw = g.Right - g.Left;
+            if (gw > 0.2)
+            {
+                widthPerEmSum += gw / g.FontSize;
+                widthPerEmCount++;
+            }
+        }
+        double avgWidthPerEm = widthPerEmCount > 0 ? widthPerEmSum / widthPerEmCount : 0.50;
+
         // Build styled runs by merging adjacent compatible tokens
-        var runs = BuildStyledRuns(orderedTokens, isRtlLine);
+        var runs = BuildStyledRuns(orderedTokens, isRtlLine, avgWidthPerEm);
         var fullTextBuilder = new StringBuilder();
         foreach (var r in runs)
         {
@@ -431,7 +558,7 @@ public static class ArabicPdfTextNormalizer
         };
     }
 
-    private static bool IsPureTashkeelGlyph(string s)
+    public static bool IsPureTashkeelGlyph(string s)
     {
         foreach (char c in s)
         {
@@ -454,12 +581,15 @@ public static class ArabicPdfTextNormalizer
         public required ArabicJoiningForm PreNormJoining { get; init; }
         public required string NormalizedText { get; init; }
         public string? AttachedHarakat { get; init; }
+        public bool PrecededByExplicitSpace { get; init; }
     }
 
     private sealed class VisualToken
     {
         public List<GlyphWithMark> Glyphs { get; } = new();
         public TokenBidiKind Kind { get; set; }
+        public bool HasArabic { get; set; }
+        public bool HasLtr { get; set; }
         public double Left => Glyphs[0].Glyph.Left;
         public double Right => Glyphs[^1].Glyph.Right;
         public double AvgFontSize { get; set; }
@@ -470,28 +600,36 @@ public static class ArabicPdfTextNormalizer
         string?[] attachedMarks)
     {
         var items = new List<GlyphWithMark>(sortedLeftToRight.Count);
+        bool pendingExplicitSpace = false;
+
         for (int i = 0; i < sortedLeftToRight.Count; i++)
         {
             var g = sortedLeftToRight[i];
             if (string.IsNullOrWhiteSpace(g.Text))
             {
-                // Explicit space glyph acts as a separator through coordinate gap naturally,
-                // so we skip pure whitespace glyphs to rely on true spatial gaps + joining forms.
+                // Track explicit PDF space glyphs as strong word-break signals (crucial for
+                // Arabic fonts like HRSD/Cairo/Tajawal whose space width is narrower than 0.23*em).
+                pendingExplicitSpace = true;
                 continue;
             }
 
             var join = GetPresentationJoiningForm(g.Text);
             string norm = NormalizeGlyphText(g.Text);
             if (string.IsNullOrWhiteSpace(norm))
+            {
+                pendingExplicitSpace = true;
                 continue;
+            }
 
             items.Add(new GlyphWithMark
             {
                 Glyph = g,
                 PreNormJoining = join,
                 NormalizedText = norm,
-                AttachedHarakat = attachedMarks[i]
+                AttachedHarakat = attachedMarks[i],
+                PrecededByExplicitSpace = pendingExplicitSpace
             });
+            pendingExplicitSpace = false;
         }
 
         var tokens = new List<VisualToken>();
@@ -499,7 +637,7 @@ public static class ArabicPdfTextNormalizer
             return tokens;
 
         var current = new VisualToken();
-        current.Glyphs.Add(items[0]);
+        AddGlyphToToken(current, items[0]);
 
         for (int i = 1; i < items.Count; i++)
         {
@@ -513,6 +651,7 @@ public static class ArabicPdfTextNormalizer
             bool currHasArabic = ContainsArabic(currRight.NormalizedText) && !AllArabicIndicDigits(currRight.NormalizedText);
             bool prevIsNumberOrLatin = HasLtrStrongOrDigits(prevLeft.NormalizedText);
             bool currIsNumberOrLatin = HasLtrStrongOrDigits(currRight.NormalizedText);
+            bool currIsNeutral = !currHasArabic && !currIsNumberOrLatin;
 
             bool splitWord;
 
@@ -538,11 +677,34 @@ public static class ArabicPdfTextNormalizer
                 {
                     splitWord = false;
                 }
+                else if (currRight.PrecededByExplicitSpace)
+                {
+                    splitWord = true;
+                }
                 else
                 {
                     // Calibrated threshold for Arabic word space (avoids splitting after ر ز و د ا)
                     splitWord = gap > fontSize * 0.23;
                 }
+            }
+            else if ((currHasArabic && current.HasLtr) || (currIsNumberOrLatin && current.HasArabic))
+            {
+                // STRICT script boundary: NEVER merge Arabic and Latin/Digits into the same token!
+                // (Prevents RTL reversal of URLs like https://... or phone numbers like 19911 adjacent to Arabic + ':')
+                splitWord = true;
+            }
+            else if (currRight.PrecededByExplicitSpace)
+            {
+                splitWord = true;
+            }
+            else if (currIsNeutral && current.HasLtr &&
+                     currRight.NormalizedText is ":" or ";" or "،" or "؛" &&
+                     i + 1 < items.Count &&
+                     ContainsArabic(items[i + 1].NormalizedText) &&
+                     !AllArabicIndicDigits(items[i + 1].NormalizedText))
+            {
+                // Keep Arabic trailing colon/punctuation attached to the Arabic word, not the preceding LTR URL/number
+                splitWord = true;
             }
             else if (prevHasArabic != currHasArabic && (prevIsNumberOrLatin || currIsNumberOrLatin))
             {
@@ -562,12 +724,21 @@ public static class ArabicPdfTextNormalizer
                 current = new VisualToken();
             }
 
-            current.Glyphs.Add(currRight);
+            AddGlyphToToken(current, currRight);
         }
 
         FinalizeVisualToken(current);
         tokens.Add(current);
         return tokens;
+    }
+
+    private static void AddGlyphToToken(VisualToken token, GlyphWithMark item)
+    {
+        token.Glyphs.Add(item);
+        if (ContainsArabic(item.NormalizedText) && !AllArabicIndicDigits(item.NormalizedText))
+            token.HasArabic = true;
+        if (HasLtrStrongOrDigits(item.NormalizedText))
+            token.HasLtr = true;
     }
 
     private static void FinalizeVisualToken(VisualToken token)
@@ -746,7 +917,8 @@ public static class ArabicPdfTextNormalizer
 
     private static List<ReconstructedTextRun> BuildStyledRuns(
         List<(string Text, PositionedGlyph StyleRef, bool IsRtlRun)> logicalTokens,
-        bool isRtlLine)
+        bool isRtlLine,
+        double avgWidthPerEm = 0.50)
     {
         var runs = new List<ReconstructedTextRun>();
         if (logicalTokens.Count == 0)
@@ -786,7 +958,7 @@ public static class ArabicPdfTextNormalizer
                 if (!attachWithoutSpace)
                     sb.Append(' ');
 
-                runs.Add(CreateRun(sb.ToString(), currentStyle, currentRtl));
+                runs.Add(CreateRun(sb.ToString(), currentStyle, currentRtl, avgWidthPerEm));
                 sb.Clear();
                 currentStyle = next.StyleRef;
                 currentRtl = next.IsRtlRun;
@@ -796,7 +968,7 @@ public static class ArabicPdfTextNormalizer
 
         if (sb.Length > 0)
         {
-            runs.Add(CreateRun(sb.ToString(), currentStyle, currentRtl));
+            runs.Add(CreateRun(sb.ToString(), currentStyle, currentRtl, avgWidthPerEm));
         }
 
         return runs;
@@ -824,47 +996,113 @@ public static class ArabicPdfTextNormalizer
     {
         if (!isRtlLine) return;
 
-        // Check if '(' appears AFTER ')' in logical token sequence (which indicates the PDF already
-        // stored logical '(' on the right and ')' on the left, so our visual mirror inverted them).
-        int openIdx = -1, closeIdx = -1;
+        // Scan character-by-character across all RTL tokens in logical order.
+        // If ')' appears before '(' (e.g., ")توثيق(" because the PDF already stored logical
+        // brackets and MirrorVisualBracketsIfNeeded inverted them), restore all paired brackets.
+        int firstOpenPos = -1, firstClosePos = -1;
+        int charOffset = 0;
+        bool hasLeadingCloseBeforeLetter = false;
+        bool hasTrailingOpenAfterLetter = false;
+
         for (int i = 0; i < tokens.Count; i++)
         {
-            if (tokens[i].Text == "(" && openIdx < 0) openIdx = i;
-            if (tokens[i].Text == ")" && closeIdx < 0) closeIdx = i;
+            if (!tokens[i].IsRtlRun)
+            {
+                charOffset += tokens[i].Text.Length + 1;
+                continue;
+            }
+
+            string txt = tokens[i].Text;
+            for (int c = 0; c < txt.Length; c++)
+            {
+                char ch = txt[c];
+                if (ch == '(')
+                {
+                    if (firstOpenPos < 0) firstOpenPos = charOffset + c;
+                    if (c > 0 && IsArabicChar(txt[c - 1]))
+                        hasTrailingOpenAfterLetter = true;
+                }
+                else if (ch == ')')
+                {
+                    if (firstClosePos < 0) firstClosePos = charOffset + c;
+                    if (c + 1 < txt.Length && IsArabicChar(txt[c + 1]))
+                        hasLeadingCloseBeforeLetter = true;
+                }
+            }
+            charOffset += txt.Length + 1;
         }
 
-        if (closeIdx >= 0 && openIdx > closeIdx)
+        bool needsFlip =
+            (firstClosePos >= 0 && firstOpenPos > firstClosePos) ||
+            (firstClosePos >= 0 && firstOpenPos < 0 && hasLeadingCloseBeforeLetter) ||
+            (firstOpenPos >= 0 && firstClosePos < 0 && hasTrailingOpenAfterLetter);
+
+        if (needsFlip)
         {
             for (int i = 0; i < tokens.Count; i++)
             {
-                if (tokens[i].Text is "(" or ")" or "[" or "]" or "{" or "}" or "«" or "»")
+                if (!tokens[i].IsRtlRun) continue;
+                var t = tokens[i];
+                if (t.Text.IndexOfAny(['(', ')', '[', ']', '{', '}', '«', '»']) >= 0)
                 {
-                    var t = tokens[i];
-                    tokens[i] = (MirrorVisualBracketsIfNeeded(t.Text), t.StyleRef, t.IsRtlRun);
+                    var sb = new StringBuilder(t.Text.Length);
+                    foreach (char ch in t.Text)
+                    {
+                        sb.Append(MirrorVisualBracketsIfNeeded(ch.ToString()));
+                    }
+                    tokens[i] = (sb.ToString(), t.StyleRef, t.IsRtlRun);
                 }
             }
         }
     }
 
-    private static ReconstructedTextRun CreateRun(string text, PositionedGlyph style, bool isRtl)
+    public readonly record struct ResolvedFontInfo(
+        string FontName,
+        bool WasSubstituted,
+        double BaselineWidthPerEm,
+        string FamilyKind, // "swiss", "roman", "modern"
+        bool IsFixedPitch);
+
+    private static ReconstructedTextRun CreateRun(string text, PositionedGlyph style, bool isRtl, double avgWidthPerEm = 0.50)
     {
+        bool hasArabic = isRtl || ContainsArabic(text);
+        var fontInfo = ResolveFontProfile(style.FontName, hasArabic);
+
+        int widthScalePct = 100;
+        if (fontInfo.WasSubstituted && avgWidthPerEm > 0.15 && avgWidthPerEm < fontInfo.BaselineWidthPerEm * 0.95)
+        {
+            int computed = (int)Math.Round(avgWidthPerEm / fontInfo.BaselineWidthPerEm * 100.0);
+            if (computed <= 94)
+            {
+                widthScalePct = Math.Clamp(computed, 70, 94);
+            }
+        }
+
         return new ReconstructedTextRun
         {
             Text = text,
             FontSize = Math.Max(6.0, Math.Round(style.FontSize * 2.0) / 2.0),
-            FontName = CleanPdfFontName(style.FontName, isRtl),
+            FontName = fontInfo.FontName,
             IsBold = style.IsBold,
             IsItalic = style.IsItalic,
             ColorHex = string.IsNullOrWhiteSpace(style.ColorHex) ? "000000" : style.ColorHex,
-            IsRtl = isRtl
+            IsRtl = isRtl,
+            WidthScalePercent = widthScalePct
         };
     }
 
     public static string CleanPdfFontName(string? rawFontName, bool isArabic)
+        => ResolveFontProfile(rawFontName, isArabic).FontName;
+
+    public static ResolvedFontInfo ResolveFontProfile(string? rawFontName, bool isArabic)
     {
         rawFontName = StripInvalidXmlChars(rawFontName ?? string.Empty);
         if (string.IsNullOrWhiteSpace(rawFontName))
-            return isArabic ? "Arial" : "Calibri";
+        {
+            return isArabic
+                ? new ResolvedFontInfo("Tahoma", true, 0.50, "swiss", false)
+                : new ResolvedFontInfo("Calibri", true, 0.50, "swiss", false);
+        }
 
         string name = rawFontName.Trim();
 
@@ -875,13 +1113,13 @@ public static class ArabicPdfTextNormalizer
             name = name[(plusIdx + 1)..];
         }
 
-        // Strip common style suffixes (",Bold", "-BoldMT", "-Regular", "PSMT")
+        // Strip common weight/style suffixes so family matching is clean
         string[] suffixes =
         [
-            ",BoldItalic", "-BoldItalicMT", "-BoldItalic",
-            ",Bold", "-BoldMT", "-Bold",
-            ",Italic", "-ItalicMT", "-Italic", "-Oblique",
-            "-Regular", "PSMT", "MT"
+            ",BoldItalic", "-BoldItalicMT", "-BoldItalic", "-SemiBoldItalic", "-MediumItalic",
+            ",Bold", "-BoldMT", "-Bold", "-SemiBold", "-DemiBold", "-ExtraBold", "-Black", "-Heavy",
+            ",Italic", "-ItalicMT", "-Italic", "-Oblique", "-LightItalic",
+            "-Regular", "-Medium", "-Light", "-Thin", "-Book", "-Roman", "PSMT", "MT"
         ];
 
         foreach (var suffix in suffixes)
@@ -893,30 +1131,96 @@ public static class ArabicPdfTextNormalizer
             }
         }
 
-        name = name.Replace('-', ' ').Trim();
+        name = name.Replace('-', ' ').Replace('_', ' ').Trim();
 
-        // Map internal PDF / Skia / LaTeX font names to universally available Word fonts
+        // 1. Internal / unnamed PDF font IDs (CIDFont, Identity, F1, etc.)
         if (name.StartsWith("CIDFont", StringComparison.OrdinalIgnoreCase) ||
             name.StartsWith("Identity", StringComparison.OrdinalIgnoreCase) ||
             name.StartsWith("F1", StringComparison.OrdinalIgnoreCase) ||
             name.Length <= 2)
         {
-            return isArabic ? "Arial" : "Calibri";
+            return isArabic
+                ? new ResolvedFontInfo("Tahoma", true, 0.50, "swiss", false)
+                : new ResolvedFontInfo("Calibri", true, 0.50, "swiss", false);
         }
 
+        // 2. Exact universal Windows / Office fonts (preserve directly at 100% scale)
         if (name.Contains("Times", StringComparison.OrdinalIgnoreCase))
-            return "Times New Roman";
-        if (name.Contains("Arial", StringComparison.OrdinalIgnoreCase) || name.Contains("Helvetica", StringComparison.OrdinalIgnoreCase))
-            return "Arial";
-        if (name.Contains("Courier", StringComparison.OrdinalIgnoreCase) || name.Contains("Consolas", StringComparison.OrdinalIgnoreCase))
-            return "Consolas";
-        if (name.Contains("Segoe", StringComparison.OrdinalIgnoreCase))
-            return "Segoe UI";
+            return new ResolvedFontInfo("Times New Roman", false, 0.47, "roman", false);
+        if (name.Contains("Arial Narrow", StringComparison.OrdinalIgnoreCase) || name.Contains("ArialNarrow", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Arial Narrow", false, 0.40, "swiss", false);
+        if (name.Contains("Arial", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Arial", false, 0.52, "swiss", false);
         if (name.Contains("Calibri", StringComparison.OrdinalIgnoreCase))
-            return "Calibri";
+            return new ResolvedFontInfo("Calibri", false, 0.50, "swiss", false);
         if (name.Contains("Tahoma", StringComparison.OrdinalIgnoreCase))
-            return "Tahoma";
+            return new ResolvedFontInfo("Tahoma", false, 0.50, "swiss", false);
+        if (name.Contains("Segoe", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Segoe UI", false, 0.50, "swiss", false);
+        if (name.Contains("Consolas", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Consolas", false, 0.56, "modern", true);
+        if (name.Contains("Courier", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Courier New", false, 0.60, "modern", true);
+        if (name.Contains("Simplified Arabic", StringComparison.OrdinalIgnoreCase) || name.Contains("SimplifiedArabic", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Simplified Arabic", false, 0.46, "roman", false);
+        if (name.Contains("Traditional Arabic", StringComparison.OrdinalIgnoreCase) || name.Contains("TraditionalArabic", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Traditional Arabic", false, 0.46, "roman", false);
+        if (name.Contains("Sakkal Majalla", StringComparison.OrdinalIgnoreCase) || name.Contains("SakkalMajalla", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Sakkal Majalla", false, 0.44, "roman", false);
+        if (name.Contains("Dubai", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Dubai", false, 0.48, "swiss", false);
+        if (name.Contains("Cambria", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Cambria", false, 0.48, "roman", false);
+        if (name.Contains("Georgia", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Georgia", false, 0.50, "roman", false);
+        if (name.Contains("Verdana", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Verdana", false, 0.55, "swiss", false);
+        if (name.Contains("Garamond", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Garamond", false, 0.45, "roman", false);
+        if (name.Contains("Palatino", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Palatino Linotype", false, 0.49, "roman", false);
+        if (name.Contains("Trebuchet", StringComparison.OrdinalIgnoreCase))
+            return new ResolvedFontInfo("Trebuchet MS", false, 0.50, "swiss", false);
 
-        return name;
+        // 3. Smart typographic classification for embedded/custom PDF fonts (with automatic <w:w> metric scaling)
+        if (ContainsAny(name, "Mono", "Code", "Menlo", "Monaco", "Inconsolata", "Hack", "JetBrains", "FiraMono", "Typewriter", "CMTT"))
+        {
+            return new ResolvedFontInfo("Consolas", true, 0.56, "modern", true);
+        }
+
+        if (!isArabic && ContainsAny(name, "Condensed", "Narrow", "Cond"))
+        {
+            return new ResolvedFontInfo("Arial Narrow", true, 0.40, "swiss", false);
+        }
+
+        if (isArabic && ContainsAny(name, "Naskh", "Amiri", "Scheherazade", "Geeza", "Lateef", "Harmattan", "Mirza", "Aref", "Lotus", "Yakout", "Badr", "Nazanin", "Zar", "Serif", "Traditional", "Simplified"))
+        {
+            return new ResolvedFontInfo("Simplified Arabic", true, 0.46, "roman", false);
+        }
+
+        if (!isArabic && ContainsAny(name, "Serif", "Minion", "Baskerville", "Caslon", "Bookman", "Century", "Charter", "Merriweather", "Playfair", "Lora", "Crimson", "CMR", "CMBX", "CMTI", "NimbusRom"))
+        {
+            return new ResolvedFontInfo("Times New Roman", true, 0.47, "roman", false);
+        }
+
+        if (!isArabic && ContainsAny(name, "Helvetica", "NimbusSan", "LiberationSans", "FreeSans", "Univers"))
+        {
+            return new ResolvedFontInfo("Arial", true, 0.52, "swiss", false);
+        }
+
+        // Default modern sans-serif fallback (e.g. HRSD, Cairo, Tajawal, DIN Next, GE SS, Roboto, Inter, Open Sans)
+        return isArabic
+            ? new ResolvedFontInfo("Tahoma", true, 0.50, "swiss", false)
+            : new ResolvedFontInfo("Calibri", true, 0.50, "swiss", false);
+    }
+
+    private static bool ContainsAny(string source, params string[] needles)
+    {
+        foreach (var n in needles)
+        {
+            if (source.Contains(n, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 }

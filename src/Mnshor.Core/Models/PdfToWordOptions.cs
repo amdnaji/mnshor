@@ -1,5 +1,12 @@
 namespace Mnshor.Models;
 
+public enum PdfToWordOutputFormat
+{
+    Docx = 0,
+    Html = 1,
+    Txt = 2
+}
+
 public enum PdfToWordLayoutMode
 {
     FlowingEditable = 0,
@@ -29,6 +36,8 @@ public enum PdfOcrLanguage
 
 public sealed class PdfToWordOptions
 {
+    public PdfToWordOutputFormat OutputFormat { get; set; } = PdfToWordOutputFormat.Docx;
+
     public PdfToWordLayoutMode LayoutMode { get; set; } = PdfToWordLayoutMode.FlowingEditable;
 
     public PdfToWordDirectionMode DirectionMode { get; set; } = PdfToWordDirectionMode.Auto;

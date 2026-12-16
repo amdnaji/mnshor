@@ -519,13 +519,17 @@ public static class TranslationDictionary
         ["BlurSuccessMsg"] = ("تم تعتيم المحتوى الحساس وحفظ ملف PDF بنجاح", "Sensitive content blurred and PDF saved successfully"),
         ["BlurNoRegionsError"] = ("يرجى تحديد منطقة واحدة على الأقل على الصفحة قبل التطبيق.", "Please draw at least one blur area on a page before applying."),
 
-        // PDF to Word (.docx)
-        ["PdfToWordTitle"] = ("تحويل PDF إلى Word", "PDF to Word (.docx)"),
-        ["PdfToWordDesc"] = ("حوّل ملفات PDF إلى مستندات Word (.docx) قابلة للتعديل بالكامل مع دعم متقدم للغة العربية والجداول والصور محلياً 100%.", "Convert PDF files into editable Microsoft Word (.docx) documents with advanced Arabic RTL, table, and image reconstruction 100% locally."),
+        // PDF to Word (.docx) / HTML / TXT
+        ["PdfToWordTitle"] = ("تحويل PDF إلى Word / HTML / TXT", "PDF to Word / HTML / TXT"),
+        ["PdfToWordDesc"] = ("حوّل ملفات PDF إلى مستندات Word (.docx) أو صفحات ويب (.html) أو نص صافي (.txt) مع دعم متقدم للغة العربية والجداول والصور والـ OCR محلياً 100%.", "Convert PDF files into editable Word (.docx), standalone HTML (.html), or plain text (.txt) with advanced Arabic RTL, table, image, and offline OCR reconstruction 100% locally."),
         ["StartPdfToWord"] = ("ابدأ تحويل PDF إلى Word", "Convert PDF to Word"),
-        ["TabPdfToWord"] = ("PDF إلى Word (.docx)", "PDF to Word (.docx)"),
+        ["TabPdfToWord"] = ("PDF إلى Word / HTML / TXT", "PDF to Word / HTML / TXT"),
         ["TabWordToPdf"] = ("Word (.docx) إلى PDF", "Word (.docx) to PDF"),
-        ["SelectPdfForWordPrompt"] = ("اسحب ملف PDF هنا أو انقر لاختيار ملف لتحويله إلى Word", "Drop your PDF here or click to convert to Word (.docx)"),
+        ["SelectPdfForWordPrompt"] = ("اسحب ملف PDF هنا أو انقر لاختيار ملف لتحويله", "Drop your PDF here or click to convert to Word, HTML, or TXT"),
+        ["PdfWordOutputFormatLabel"] = ("صيغة التصدير:", "Output Format:"),
+        ["PdfWordFormatDocx"] = ("Word (.docx)", "Word (.docx)"),
+        ["PdfWordFormatHtml"] = ("HTML (.html)", "HTML (.html)"),
+        ["PdfWordFormatTxt"] = ("نص (.txt)", "Text (.txt)"),
         ["PdfWordModeLabel"] = ("وضع التحويل:", "Conversion Mode:"),
         ["PdfWordModeFlowTitle"] = ("مستند متدفق قابل للتعديل (موصى به)", "Editable Flowing Document (Recommended)"),
         ["PdfWordModeFlowDesc"] = ("يبني فقرات وعناوين وجداول Word حقيقية تتدفق طبيعياً عند الكتابة والتعديل.", "Reconstructs real Word paragraphs, headings, and tables for natural text editing."),
@@ -540,7 +544,11 @@ public static class TranslationDictionary
         ["PdfWordIncludeImages"] = ("تضمين الصور والأختام", "Include Embedded Images"),
         ["PdfWordPreservePageBreaks"] = ("الحفاظ على فواصل الصفحات", "Preserve Page Breaks"),
         ["PdfWordConvertBtn"] = ("تحويل إلى Word (.docx)", "Convert to Word (.docx)"),
+        ["PdfWordConvertHtmlBtn"] = ("تصدير إلى HTML (.html)", "Export to HTML (.html)"),
+        ["PdfWordConvertTxtBtn"] = ("تصدير إلى نص (.txt)", "Export to Plain Text (.txt)"),
         ["PdfWordSuccess"] = ("تم تحويل ملف PDF إلى مستند Word (.docx) بنجاح", "PDF converted to editable Word (.docx) successfully"),
+        ["PdfWordSuccessHtml"] = ("تم تصدير ملف PDF إلى صفحة HTML مستقلة بنجاح", "PDF exported to standalone HTML (.html) successfully"),
+        ["PdfWordSuccessTxt"] = ("تم استخراج وتصدير النص الصافي (.txt) بنجاح", "PDF exported to plain text (.txt) successfully"),
         ["PdfWordWordsBadge"] = ("كلمة رقمية", "words"),
         ["PdfWordTablesBadge"] = ("جدول مكتشف", "tables"),
         ["PdfWordArabicBadge"] = ("دعم العربية ثنائي الاتجاه ✓", "Arabic RTL Detected ✓"),
@@ -561,6 +569,8 @@ public static class TranslationDictionary
         ["PdfWordOcrRecognizingPage"] = ("جاري قراءة النص الضوئي (OCR) — صفحة", "Recognizing OCR text — Page"),
         ["PdfWordInspecting"] = ("جاري تحليل هيكل ملف PDF والخطوط والجداول...", "Analyzing PDF structure, fonts, and tables..."),
         ["PdfWordReconstructing"] = ("جاري إعادة بناء مستند Word وتنسيق الفقرات...", "Reconstructing editable Word document..."),
+        ["PdfWordReconstructingHtml"] = ("جاري بناء صفحة HTML وتنسيق المحتوى...", "Building standalone HTML document..."),
+        ["PdfWordReconstructingTxt"] = ("جاري استخراج وتنسيق النص الصافي...", "Extracting and formatting plain text..."),
 
         // Performance
         ["ExecutionTime"] = ("زمن التنفيذ:", "Execution Time:"),

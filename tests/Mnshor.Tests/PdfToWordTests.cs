@@ -95,6 +95,76 @@ public class PdfToWordTests
     }
 
     [Fact]
+    public void ArabicNormalizer_ExplicitNarrowSpaces_UrlAndPhoneAndBrackets_PreservesCleanLogicalOrder()
+    {
+        // 1. Narrow explicit space glyphs between Arabic words (HRSD-style tight metrics) must NOT be dropped
+        var narrowSpaceGlyphs = new List<ArabicPdfTextNormalizer.PositionedGlyph>
+        {
+            // Visual LTR: "الرقمي" on left, explicit narrow space, "التحول" on right
+            new("ي", 62.69, 74.05, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new("م", 73.26, 83.21, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new("ق", 82.57, 89.17, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new("ر", 89.71, 95.98, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new("ل", 95.29, 98.53, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new("ا", 101.29, 105.14, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new(" ", 103.43, 106.54, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new("ل", 107.30, 115.16, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new("و", 116.78, 123.84, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new("ح", 123.14, 133.07, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new("ت", 132.48, 138.19, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new("ل", 137.54, 140.78, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF"),
+            new("ا", 143.57, 144.72, 68.2, 50.2, 18, "ABCDEE+HRSD-Regular", false, false, "FFFFFF")
+        };
+        var spaceLine = ArabicPdfTextNormalizer.ReconstructLine(narrowSpaceGlyphs);
+        Assert.Equal("التحول الرقمي", spaceLine.PlainText);
+        Assert.Equal("Tahoma", spaceLine.Runs[0].FontName);
+        Assert.InRange(spaceLine.Runs[0].WidthScalePercent, 70, 95);
+
+        // 2. Arabic label + colon + URL must NOT merge or reverse the URL
+        var urlGlyphs = new List<ArabicPdfTextNormalizer.PositionedGlyph>();
+        string url = "https://masar.sa/Login";
+        double x = 200;
+        foreach (char c in url)
+        {
+            urlGlyphs.Add(new(c.ToString(), x, x + 5.0, 100, 86, 14, "Arial", false, false, "0563C1"));
+            x += 5.5;
+        }
+        // Tight colon + Arabic word "الرابط" immediately to the right
+        urlGlyphs.Add(new(":", x + 0.5, x + 2.0, 100, 86, 12, "Arial", false, false, "000000"));
+        x += 3.0;
+        foreach (char c in "طبارلا")
+        {
+            urlGlyphs.Add(new(c.ToString(), x, x + 5.0, 100, 86, 12, "Arial", false, false, "000000"));
+            x += 5.2;
+        }
+        var urlLine = ArabicPdfTextNormalizer.ReconstructLine(urlGlyphs);
+        Assert.Contains("https://masar.sa/Login", urlLine.PlainText);
+        Assert.Contains("الرابط:", urlLine.PlainText);
+
+        // 3. Logical PDF brackets around Arabic word must stay balanced "(توثيق)"
+        var bracketGlyphs = new List<ArabicPdfTextNormalizer.PositionedGlyph>
+        {
+            new(")", 269.4, 273.5, 454.9, 428.9, 26, "Arial", false, false, "FFFFFF"),
+            new("ق", 274.4, 287.7, 454.9, 428.9, 26, "Arial", false, false, "FFFFFF"),
+            new("ي", 286.2, 294.5, 454.9, 428.9, 26, "Arial", false, false, "FFFFFF"),
+            new("ث", 293.1, 298.8, 454.9, 428.9, 26, "Arial", false, false, "FFFFFF"),
+            new("و", 300.4, 310.6, 454.9, 428.9, 26, "Arial", false, false, "FFFFFF"),
+            new("ت", 309.2, 314.9, 454.9, 428.9, 26, "Arial", false, false, "FFFFFF"),
+            new("(", 315.7, 319.8, 454.9, 428.9, 26, "Arial", false, false, "FFFFFF")
+        };
+        var bracketLine = ArabicPdfTextNormalizer.ReconstructLine(bracketGlyphs);
+        Assert.Equal("(توثيق)", bracketLine.PlainText);
+
+        // 4. Smart dynamic font classification across diverse PDF font families
+        Assert.Equal("Tahoma", ArabicPdfTextNormalizer.ResolveFontProfile("ABCDEE+HRSD-Regular", isArabic: true).FontName);
+        Assert.Equal("Simplified Arabic", ArabicPdfTextNormalizer.ResolveFontProfile("ABCDEF+Amiri-Regular", isArabic: true).FontName);
+        Assert.Equal("Dubai", ArabicPdfTextNormalizer.ResolveFontProfile("ABCDEF+Dubai-Medium", isArabic: true).FontName);
+        Assert.Equal("Times New Roman", ArabicPdfTextNormalizer.ResolveFontProfile("ABCDEF+MinionPro-Regular", isArabic: false).FontName);
+        Assert.Equal("Arial Narrow", ArabicPdfTextNormalizer.ResolveFontProfile("ABCDEF+RobotoCondensed-Regular", isArabic: false).FontName);
+        Assert.Equal("Consolas", ArabicPdfTextNormalizer.ResolveFontProfile("ABCDEF+JetBrainsMono-Regular", isArabic: false).FontName);
+    }
+
+    [Fact]
     public async Task RoundTrip_EnglishDocxToPdf_ThenPdfToWord_ReconstructsHeadingsParagraphsAndTable()
     {
         byte[] sourceDocx = BuildSampleDocx(
@@ -487,6 +557,67 @@ public class PdfToWordTests
         var links = body.Descendants<Hyperlink>().ToList();
         Assert.NotEmpty(links);
         Assert.Contains(outDoc.MainDocumentPart.HyperlinkRelationships, r => r.Uri.AbsoluteUri.StartsWith("https://mnshor.ai"));
+    }
+
+    [Fact]
+    public async Task ExportToHtmlAndTxt_ArabicPdfWithTable_ProducesStandaloneHtmlAndCleanUtf8Text()
+    {
+        byte[] arabicDocx = BuildSampleDocx(
+            headingText: "تقرير مشروع منشور 2026",
+            bodyText: "تصدير سريع وآمن إلى HTML و TXT محلياً.",
+            isRtl: true,
+            tableRows:
+            [
+                ["البند", "القيمة"],
+                ["السرعة", "فورية"],
+                ["الخصوصية", "100%"]
+            ]);
+
+        var pdfRes = await _wordToPdf.ConvertToPdfAsync(new DocumentItem
+        {
+            FileName = "ExportTest.docx",
+            Data = arabicDocx,
+            Size = arabicDocx.Length
+        });
+        Assert.True(pdfRes.Success, pdfRes.ErrorMessage);
+
+        var pdfDoc = new DocumentItem
+        {
+            FileName = "ExportTest.pdf",
+            Data = pdfRes.OutputData,
+            Size = pdfRes.OutputData.Length
+        };
+
+        // 1. Standalone HTML export
+        var htmlRes = await _pdfToWord.ConvertPdfToDocxAsync(
+            pdfDoc,
+            new PdfToWordOptions { OutputFormat = PdfToWordOutputFormat.Html, DetectTables = true });
+
+        Assert.True(htmlRes.Success, htmlRes.ErrorMessage);
+        Assert.Equal("ExportTest.html", htmlRes.OutputFileName);
+        Assert.StartsWith("text/html", htmlRes.ContentType);
+
+        string html = System.Text.Encoding.UTF8.GetString(htmlRes.OutputData);
+        Assert.Contains("<!DOCTYPE html>", html);
+        Assert.Contains("dir=\"rtl\"", html);
+        Assert.Contains("منشور", html);
+        Assert.Contains("<table", html);
+        Assert.Contains("الخصوصية", html);
+
+        // 2. Plain Text (.txt) export
+        var txtRes = await _pdfToWord.ConvertPdfToDocxAsync(
+            pdfDoc,
+            new PdfToWordOptions { OutputFormat = PdfToWordOutputFormat.Txt, DetectTables = true });
+
+        Assert.True(txtRes.Success, txtRes.ErrorMessage);
+        Assert.Equal("ExportTest.txt", txtRes.OutputFileName);
+        Assert.StartsWith("text/plain", txtRes.ContentType);
+
+        string txt = System.Text.Encoding.UTF8.GetString(txtRes.OutputData);
+        Assert.Contains("منشور", txt);
+        Assert.Contains("2026", txt);
+        Assert.Contains("الخصوصية", txt);
+        Assert.Contains("\t", txt);
     }
 
     private static byte[] BuildSampleDocx(
