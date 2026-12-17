@@ -161,16 +161,19 @@ window.mnshor.paddleOcr = (function () {
             hist[(77 * d[i] + 150 * d[i + 1] + 29 * d[i + 2]) >> 8]++;
         }
         const total = w * h;
-        let acc = 0, pLow = 0, pHigh = 250;
+        let acc = 0, pLow = 0, pMed = 200, pHigh = 250;
+        let foundLow = false, foundMed = false;
         const lowT = Math.floor(total * 0.01);
+        const medT = Math.floor(total * 0.50);
         const highT = Math.floor(total * 0.85);
         for (let v = 0; v < 256; v++) {
             acc += hist[v];
-            if (acc >= lowT && pLow === 0) pLow = v;
+            if (!foundLow && acc >= lowT) { pLow = v; foundLow = true; }
+            if (!foundMed && acc >= medT) { pMed = v; foundMed = true; }
             if (acc >= highT) { pHigh = v; break; }
         }
 
-        if (pHigh - pLow >= 30 && pHigh < 252) {
+        if (pMed >= 120 && pHigh - pLow >= 30 && pHigh < 252) {
             const scale = 255.0 / Math.max(30, pHigh - pLow);
             for (let i = 0; i < d.length; i += 4) {
                 d[i] = Math.min(255, Math.max(0, Math.round((d[i] - pLow) * scale)));
@@ -222,7 +225,7 @@ window.mnshor.paddleOcr = (function () {
     // Stage 1: DBNet++ Text Detection (ppocrv5_det.onnx)
     // -------------------------------------------------------------------------
 
-    async function detectTextBoxes(canvas, detSess, maxSide = 960) {
+    async function detectTextBoxes(canvas, detSess, maxSide = 1280) {
         const srcW = canvas.width;
         const srcH = canvas.height;
         const ratio = Math.min(1.0, maxSide / Math.max(srcW, srcH));
@@ -325,10 +328,10 @@ window.mnshor.paddleOcr = (function () {
                 if (count < 4 || bw < 3 || bh < 3) continue;
                 if (scoreSum / count < boxThresh) continue;
 
-                // DBNet unclip expansion proportional to minor axis
+                // DBNet unclip expansion proportional to minor axis (generous Y pad preserves Arabic dots)
                 const minor = Math.min(bw, bh);
                 const padX = Math.max(2, minor * 0.38);
-                const padY = Math.max(2, minor * 0.30);
+                const padY = Math.max(2, minor * 0.36);
 
                 const left = Math.max(0, Math.floor((minX - padX) * scaleX));
                 const top = Math.max(0, Math.floor((minY - padY) * scaleY));
@@ -348,25 +351,68 @@ window.mnshor.paddleOcr = (function () {
     // Stage 2: SVTR Text Recognition (ppocrv5_ara_rec / ppocrv5_en_rec)
     // -------------------------------------------------------------------------
 
+    function isLtrCoreChar(ch) {
+        const code = ch.charCodeAt(0);
+        return (code >= 0x30 && code <= 0x39) ||     // ASCII 0-9
+            (code >= 0x41 && code <= 0x5A) ||        // A-Z
+            (code >= 0x61 && code <= 0x7A) ||        // a-z
+            (code >= 0x0660 && code <= 0x0669) ||    // Arabic-Indic ٠-٩
+            (code >= 0x06F0 && code <= 0x06F9);      // Extended Arabic-Indic ۰-۹
+    }
+
+    function mirrorBracket(ch) {
+        switch (ch) {
+            case '(': return ')';
+            case ')': return '(';
+            case '[': return ']';
+            case ']': return '[';
+            case '{': return '}';
+            case '}': return '{';
+            case '«': return '»';
+            case '»': return '«';
+            default: return ch;
+        }
+    }
+
     function predReverseArabic(pred) {
         const tokens = [];
         let ltrBuf = '';
-        for (let i = 0; i < pred.length; i++) {
-            const ch = pred[i];
-            const code = ch.charCodeAt(0);
-            const isAsciiAlnum = (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5A) || (code >= 0x61 && code <= 0x7A);
-            const isLtrPunct = ltrBuf.length > 0 && (ch === '.' || ch === ',' || ch === '/' || ch === '-' || ch === ':' || ch === '%' || ch === '@' || ch === '+' || ch === '$');
-            if (isAsciiAlnum || isLtrPunct) {
-                ltrBuf += ch;
-            } else {
-                if (ltrBuf.length > 0) {
-                    tokens.push(ltrBuf);
-                    ltrBuf = '';
-                }
-                tokens.push(ch);
+
+        function flushLtr() {
+            if (!ltrBuf) return;
+            // Do not keep trailing whitespace or standalone trailing punctuation glued to LTR island
+            let trail = '';
+            while (ltrBuf.length > 0 && !isLtrCoreChar(ltrBuf[ltrBuf.length - 1]) && ltrBuf[ltrBuf.length - 1] !== '%') {
+                trail = ltrBuf[ltrBuf.length - 1] + trail;
+                ltrBuf = ltrBuf.slice(0, -1);
+            }
+            if (ltrBuf.length > 0) {
+                tokens.push(ltrBuf);
+                ltrBuf = '';
+            }
+            for (let k = 0; k < trail.length; k++) {
+                tokens.push(mirrorBracket(trail[k]));
             }
         }
-        if (ltrBuf.length > 0) tokens.push(ltrBuf);
+
+        for (let i = 0; i < pred.length; i++) {
+            const ch = pred[i];
+            const isCore = isLtrCoreChar(ch);
+            const nextIsCore = (i + 1 < pred.length) && isLtrCoreChar(pred[i + 1]);
+            const isLtrJoiner = ltrBuf.length > 0 && (
+                ch === '.' || ch === ',' || ch === '/' || ch === '-' ||
+                ch === ':' || ch === '%' || ch === '@' || ch === '+' || ch === '$' ||
+                (ch === ' ' && nextIsCore)
+            );
+
+            if (isCore || isLtrJoiner) {
+                ltrBuf += ch;
+            } else {
+                flushLtr();
+                tokens.push(mirrorBracket(ch));
+            }
+        }
+        flushLtr();
         return tokens.reverse().join('');
     }
 
@@ -383,7 +429,9 @@ window.mnshor.paddleOcr = (function () {
     async function recognizeSingleBox(canvas, box, recSess, dict, isArabicModel) {
         const targetH = 48;
         const aspect = box.width / Math.max(1, box.height);
-        const targetW = Math.max(32, Math.min(1600, Math.round(targetH * aspect)));
+        // Preserve aspect ratio without stretching short words; pad right to nearest multiple of 32 for WebGPU/WASM cache reuse
+        const resizedW = Math.max(4, Math.min(1600, Math.round(targetH * aspect)));
+        const targetW = Math.min(1600, Math.max(32, Math.ceil(resizedW / 32) * 32));
 
         const crop = document.createElement('canvas');
         crop.width = targetW;
@@ -391,7 +439,7 @@ window.mnshor.paddleOcr = (function () {
         const cctx = crop.getContext('2d', { willReadFrequently: true });
         cctx.fillStyle = '#FFFFFF';
         cctx.fillRect(0, 0, targetW, targetH);
-        cctx.drawImage(canvas, box.left, box.top, box.width, box.height, 0, 0, targetW, targetH);
+        cctx.drawImage(canvas, box.left, box.top, box.width, box.height, 0, 0, resizedW, targetH);
         const rgba = cctx.getImageData(0, 0, targetW, targetH).data;
         crop.width = 0; crop.height = 0;
 
@@ -477,13 +525,19 @@ window.mnshor.paddleOcr = (function () {
     async function recognizeCanvas(rawCanvas, baseWidthPt, baseHeightPt, langCode, pageNum, dotNetRef) {
         const { det, rec, dict, isArabicModel } = await ensureModelsLoaded(langCode, dotNetRef, pageNum);
 
-        preprocessCanvas(rawCanvas);
+        // Work on a private clone so rawCanvas remains unmodified if Tesseract fallback is needed
+        const workCanvas = document.createElement('canvas');
+        workCanvas.width = rawCanvas.width;
+        workCanvas.height = rawCanvas.height;
+        workCanvas.getContext('2d', { willReadFrequently: true }).drawImage(rawCanvas, 0, 0);
+
+        preprocessCanvas(workCanvas);
         reportProgress(dotNetRef, pageNum, 'recognizing text', 10);
 
-        let activeCanvas = rawCanvas;
+        let activeCanvas = workCanvas;
         let activeWidthPt = baseWidthPt;
         let activeHeightPt = baseHeightPt;
-        let boxes = await detectTextBoxes(activeCanvas, det, 960);
+        let boxes = await detectTextBoxes(activeCanvas, det, 1280);
 
         // Check if text boxes are predominantly vertical (sideways 90°/270° rotated scan!)
         const verticalCount = boxes.filter(b => b.height > b.width * 1.4).length;
@@ -491,12 +545,12 @@ window.mnshor.paddleOcr = (function () {
 
         if (boxes.length >= 2 && verticalCount > horizontalCount) {
             // Sideways scan detected: compare 270° (CCW 90°) vs 90° (CW 90°)
-            const c270 = rotateCanvas(rawCanvas, 270);
-            const b270 = await detectTextBoxes(c270, det, 960);
+            const c270 = rotateCanvas(workCanvas, 270);
+            const b270 = await detectTextBoxes(c270, det, 1280);
             const s270 = await scoreSampleBoxes(c270, b270, rec, dict, isArabicModel);
 
-            const c90 = rotateCanvas(rawCanvas, 90);
-            const b90 = await detectTextBoxes(c90, det, 960);
+            const c90 = rotateCanvas(workCanvas, 90);
+            const b90 = await detectTextBoxes(c90, det, 1280);
             const s90 = await scoreSampleBoxes(c90, b90, rec, dict, isArabicModel);
 
             if (s270 >= s90) {
@@ -515,8 +569,8 @@ window.mnshor.paddleOcr = (function () {
             // Check if scan is upside-down (180°) when 0° confidence is suspiciously low
             const s0 = await scoreSampleBoxes(activeCanvas, boxes, rec, dict, isArabicModel);
             if (s0 < 52) {
-                const c180 = rotateCanvas(rawCanvas, 180);
-                const b180 = await detectTextBoxes(c180, det, 960);
+                const c180 = rotateCanvas(workCanvas, 180);
+                const b180 = await detectTextBoxes(c180, det, 1280);
                 const s180 = await scoreSampleBoxes(c180, b180, rec, dict, isArabicModel);
                 if (s180 > s0 + 12) {
                     activeCanvas = c180;
@@ -551,11 +605,13 @@ window.mnshor.paddleOcr = (function () {
             }
         }
 
-        // Clean up rotated temporary canvas if created
-        if (activeCanvas !== rawCanvas) {
+        // Clean up temporary working & rotated canvases
+        if (activeCanvas !== workCanvas) {
             activeCanvas.width = 0;
             activeCanvas.height = 0;
         }
+        workCanvas.width = 0;
+        workCanvas.height = 0;
 
         // Group recognized boxes on the same horizontal visual line into PdfOcrLine objects
         const lines = groupIntoOcrLines(recognizedBoxes, ptPerPxX, ptPerPxY);
@@ -624,7 +680,8 @@ window.mnshor.paddleOcr = (function () {
                 if (tPt < minTop) minTop = tPt;
                 if (bPt > maxBot) maxBot = bPt;
 
-                // Split box text into individual words with proportional X coordinates
+                // Split box text into individual words with proportional X coordinates (per-box direction!)
+                const boxHasArabic = containsArabic(it.text);
                 const parts = it.text.split(/\s+/).filter(Boolean);
                 const totalChars = Math.max(1, parts.reduce((s, p) => s + p.length, 0) + Math.max(0, parts.length - 1));
                 const boxW = Math.max(1.0, rPt - lPt);
@@ -633,8 +690,8 @@ window.mnshor.paddleOcr = (function () {
                 for (const word of parts) {
                     const wFracStart = cursor / totalChars;
                     const wFracEnd = (cursor + word.length) / totalChars;
-                    const wLeft = rowHasArabic ? (rPt - wFracEnd * boxW) : (lPt + wFracStart * boxW);
-                    const wRight = rowHasArabic ? (rPt - wFracStart * boxW) : (lPt + wFracEnd * boxW);
+                    const wLeft = boxHasArabic ? (rPt - wFracEnd * boxW) : (lPt + wFracStart * boxW);
+                    const wRight = boxHasArabic ? (rPt - wFracStart * boxW) : (lPt + wFracEnd * boxW);
                     words.push({
                         text: word,
                         leftPt: Math.min(wLeft, wRight),

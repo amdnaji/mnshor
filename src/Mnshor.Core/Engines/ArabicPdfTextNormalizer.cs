@@ -1068,15 +1068,10 @@ public static class ArabicPdfTextNormalizer
         bool hasArabic = isRtl || ContainsArabic(text);
         var fontInfo = ResolveFontProfile(style.FontName, hasArabic);
 
-        int widthScalePct = 100;
-        if (fontInfo.WasSubstituted && avgWidthPerEm > 0.15 && avgWidthPerEm < fontInfo.BaselineWidthPerEm * 0.95)
-        {
-            int computed = (int)Math.Round(avgWidthPerEm / fontInfo.BaselineWidthPerEm * 100.0);
-            if (computed <= 94)
-            {
-                widthScalePct = Math.Clamp(computed, 70, 94);
-            }
-        }
+        // Universal Typography Invariant: never horizontally squash/stretch glyphs with <w:w>.
+        // Per-run avgWidthPerEm varies wildly with letter composition (e.g., thin 'ا'/'ل' vs wide 'س'/'ش'),
+        // causing inconsistent distortion across consecutive lines and broken Arabic ligature proportions in Word.
+        const int widthScalePct = 100;
 
         return new ReconstructedTextRun
         {
@@ -1100,7 +1095,7 @@ public static class ArabicPdfTextNormalizer
         if (string.IsNullOrWhiteSpace(rawFontName))
         {
             return isArabic
-                ? new ResolvedFontInfo("Tahoma", true, 0.50, "swiss", false)
+                ? new ResolvedFontInfo("Segoe UI", true, 0.50, "swiss", false)
                 : new ResolvedFontInfo("Calibri", true, 0.50, "swiss", false);
         }
 
@@ -1140,7 +1135,7 @@ public static class ArabicPdfTextNormalizer
             name.Length <= 2)
         {
             return isArabic
-                ? new ResolvedFontInfo("Tahoma", true, 0.50, "swiss", false)
+                ? new ResolvedFontInfo("Segoe UI", true, 0.50, "swiss", false)
                 : new ResolvedFontInfo("Calibri", true, 0.50, "swiss", false);
         }
 
@@ -1208,9 +1203,9 @@ public static class ArabicPdfTextNormalizer
             return new ResolvedFontInfo("Arial", true, 0.52, "swiss", false);
         }
 
-        // Default modern sans-serif fallback (e.g. HRSD, Cairo, Tajawal, DIN Next, GE SS, Roboto, Inter, Open Sans)
+        // Default modern geometric sans-serif fallback (e.g. HRSD, Cairo, Tajawal, DIN Next, GE SS, Almarai, Roboto, Inter)
         return isArabic
-            ? new ResolvedFontInfo("Tahoma", true, 0.50, "swiss", false)
+            ? new ResolvedFontInfo("Segoe UI", true, 0.50, "swiss", false)
             : new ResolvedFontInfo("Calibri", true, 0.50, "swiss", false);
     }
 

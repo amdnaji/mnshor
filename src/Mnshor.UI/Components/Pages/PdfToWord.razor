@@ -2,6 +2,7 @@
 @page "/pdf-to-docx"
 @inject LocalizationState Loc
 @inject IPdfToWordConverter PdfToWordConverter
+@inject IAiVisionClient AiVisionClient
 @inject IPdfEngine PdfEngine
 @inject IJSRuntime JS
 @implements IAsyncDisposable
@@ -207,36 +208,168 @@
                         </div>
                     </div>
 
-                    @if (options.OutputFormat == PdfToWordOutputFormat.Docx)
-                    {
-                        <!-- 2-Card Layout Mode Selector -->
-                        <div class="wm-section" style="gap: 0.55rem;">
-                            <label class="wm-label">@Loc["PdfWordModeLabel"]</label>
+                    <!-- Conversion Mode Selector (1: Flowing, 2: Exact Frames, 3: Advanced AI Vision) -->
+                    <div class="wm-section" style="gap: 0.55rem;">
+                        <label class="wm-label">@Loc["PdfWordModeLabel"]</label>
 
-                            <label class="radio-card @(options.LayoutMode == PdfToWordLayoutMode.FlowingEditable ? "active" : "")"
+                        @if (options.OutputFormat == PdfToWordOutputFormat.Docx)
+                        {
+                            <label class="radio-card @(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.FlowingEditable ? "active" : "")"
                                    style="cursor: pointer; padding: 0.75rem;"
-                                   @onclick="() => options.LayoutMode = PdfToWordLayoutMode.FlowingEditable">
-                                <input type="radio" name="pdfWordLayoutMode" checked="@(options.LayoutMode == PdfToWordLayoutMode.FlowingEditable)" />
+                                   @onclick="() => SelectLayoutModeAsync(PdfToWordLayoutMode.FlowingEditable)">
+                                <input type="radio" name="pdfWordLayoutMode" checked="@(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.FlowingEditable)" />
                                 <div>
                                     <div style="font-weight: 700; font-size: 0.88rem;">@Loc["PdfWordModeFlowTitle"]</div>
                                     <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.15rem;">@Loc["PdfWordModeFlowDesc"]</div>
                                 </div>
                             </label>
 
-                            <label class="radio-card @(options.LayoutMode == PdfToWordLayoutMode.ExactFrames ? "active" : "")"
+                            <label class="radio-card @(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.ExactFrames ? "active" : "")"
                                    style="cursor: pointer; padding: 0.75rem;"
-                                   @onclick="() => options.LayoutMode = PdfToWordLayoutMode.ExactFrames">
-                                <input type="radio" name="pdfWordLayoutMode" checked="@(options.LayoutMode == PdfToWordLayoutMode.ExactFrames)" />
+                                   @onclick="() => SelectLayoutModeAsync(PdfToWordLayoutMode.ExactFrames)">
+                                <input type="radio" name="pdfWordLayoutMode" checked="@(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.ExactFrames)" />
                                 <div>
                                     <div style="font-weight: 700; font-size: 0.88rem;">@Loc["PdfWordModeExactTitle"]</div>
                                     <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.15rem;">@Loc["PdfWordModeExactDesc"]</div>
                                 </div>
                             </label>
-                        </div>
-                    }
+                        }
+                        else
+                        {
+                            <label class="radio-card @(!aiConfig.Enabled ? "active" : "")"
+                                   style="cursor: pointer; padding: 0.75rem;"
+                                   @onclick="() => SelectLayoutModeAsync(PdfToWordLayoutMode.FlowingEditable)">
+                                <input type="radio" name="pdfWordLayoutMode" checked="@(!aiConfig.Enabled)" />
+                                <div>
+                                    <div style="font-weight: 700; font-size: 0.88rem;">@Loc["PdfWordModeFlowTitle"]</div>
+                                    <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.15rem;">@Loc["PdfWordModeFlowDesc"]</div>
+                                </div>
+                            </label>
+                        }
 
-                    <!-- Local Offline OCR Mode -->
-                    <div class="wm-section">
+                        <!-- 3rd Option: Advanced AI Vision Mode (Complex Files — Local LLM or Direct BYOK) -->
+                        <label class="radio-card @(aiConfig.Enabled ? "active" : "")"
+                               style="cursor: pointer; padding: 0.75rem;"
+                               @onclick="SelectAiVisionModeAsync">
+                            <input type="radio" name="pdfWordLayoutMode" checked="@aiConfig.Enabled" />
+                            <div>
+                                <div style="font-weight: 700; font-size: 0.88rem;">@Loc["PdfWordAiTitle"]</div>
+                                <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.15rem;">@Loc["PdfWordAiSub"]</div>
+                            </div>
+                        </label>
+
+                        @if (aiConfig.Enabled)
+                        {
+                            <div style="display: flex; flex-direction: column; gap: 0.55rem; padding: 0.75rem; border-radius: 10px; border: 1px solid #93C5FD; background: #F8FAFF;">
+                                <div style="font-size: 0.73rem; font-weight: 600; padding: 0.35rem 0.55rem; border-radius: 6px; background: @(aiConfig.IsLocalOnly ? "#ECFDF5" : "#EFF6FF"); color: @(aiConfig.IsLocalOnly ? "#065F46" : "#1E40AF"); border: 1px solid @(aiConfig.IsLocalOnly ? "#A7F3D0" : "#BFDBFE");">
+                                    @(aiConfig.IsLocalOnly ? Loc["PdfWordAiBadgeLocal"] : Loc["PdfWordAiBadgeByok"])
+                                </div>
+
+                                <div>
+                                    <label class="wm-label" style="font-size: 0.76rem; margin-bottom: 0.3rem;">@Loc["PdfWordAiProviderLabel"]</label>
+                                    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.32rem;">
+                                        <button type="button" class="layer-card @(aiConfig.Provider == AiVisionProvider.OllamaLocal ? "active" : "")" style="font-size: 0.72rem; padding: 0.38rem 0.25rem;" @onclick="() => SelectAiProviderAsync(AiVisionProvider.OllamaLocal)">Local LLM (Ollama)</button>
+                                        <button type="button" class="layer-card @(aiConfig.Provider == AiVisionProvider.Gemini ? "active" : "")" style="font-size: 0.72rem; padding: 0.38rem 0.25rem;" @onclick="() => SelectAiProviderAsync(AiVisionProvider.Gemini)">Google Gemini</button>
+                                        <button type="button" class="layer-card @(aiConfig.Provider == AiVisionProvider.OpenAi ? "active" : "")" style="font-size: 0.72rem; padding: 0.38rem 0.25rem;" @onclick="() => SelectAiProviderAsync(AiVisionProvider.OpenAi)">OpenAI (GPT-4o)</button>
+                                        <button type="button" class="layer-card @(aiConfig.Provider == AiVisionProvider.Anthropic ? "active" : "")" style="font-size: 0.72rem; padding: 0.38rem 0.25rem;" @onclick="() => SelectAiProviderAsync(AiVisionProvider.Anthropic)">Anthropic Claude</button>
+                                    </div>
+                                    <button type="button" class="layer-card @(aiConfig.Provider == AiVisionProvider.CustomOpenAiCompatible ? "active" : "")" style="font-size: 0.72rem; padding: 0.36rem 0.25rem; width: 100%; margin-top: 0.32rem;" @onclick="() => SelectAiProviderAsync(AiVisionProvider.CustomOpenAiCompatible)">Custom / LM Studio / OpenRouter</button>
+                                </div>
+
+                                @if (aiConfig.Provider is AiVisionProvider.OllamaLocal or AiVisionProvider.CustomOpenAiCompatible)
+                                {
+                                    <div>
+                                        <label class="wm-label" style="font-size: 0.75rem;">@Loc["PdfWordAiEndpointLabel"]</label>
+                                        <input type="text" class="compact-input" dir="ltr" style="width: 100%; font-size: 0.78rem; padding: 0.38rem 0.55rem;"
+                                               value="@aiConfig.EndpointUrl"
+                                               @onchange="async e => { aiConfig.EndpointUrl = e.Value?.ToString() ?? string.Empty; await SaveAiConfigSafeAsync(); }" />
+                                        @if (aiConfig.Provider == AiVisionProvider.OllamaLocal)
+                                        {
+                                            <div style="font-size: 0.69rem; color: var(--text-secondary); margin-top: 0.2rem;" dir="auto">@Loc["PdfWordAiOllamaHint"]</div>
+                                        }
+                                    </div>
+                                }
+
+                                <div>
+                                    <label class="wm-label" style="font-size: 0.75rem;">@Loc["PdfWordAiModelLabel"]</label>
+                                    @{
+                                        var presetModels = AiVisionConfig.GetPresetModels(aiConfig.Provider);
+                                        bool isCustomSelected = useCustomAiModel || presetModels.Count == 0 || !presetModels.Contains(aiConfig.ModelName, StringComparer.OrdinalIgnoreCase);
+                                    }
+                                    @if (presetModels.Count > 0)
+                                    {
+                                        <select class="compact-input"
+                                                dir="ltr"
+                                                style="width: 100%; font-size: 0.78rem; padding: 0.38rem 0.55rem;"
+                                                value="@(isCustomSelected ? "__other__" : aiConfig.ModelName)"
+                                                @onchange="OnAiModelPresetChangedAsync">
+                                            @foreach (var modelId in presetModels)
+                                            {
+                                                <option value="@modelId">@modelId</option>
+                                            }
+                                            <option value="__other__">@Loc["PdfWordAiModelOther"]</option>
+                                        </select>
+                                    }
+                                    @if (isCustomSelected)
+                                    {
+                                        <input type="text"
+                                               class="compact-input"
+                                               dir="ltr"
+                                               placeholder="@Loc["PdfWordAiModelCustomPlaceholder"]"
+                                               style="width: 100%; font-size: 0.78rem; padding: 0.38rem 0.55rem; @(presetModels.Count > 0 ? "margin-top: 0.35rem;" : "")"
+                                               value="@aiConfig.ModelName"
+                                               @onchange="async e => { aiConfig.ModelName = e.Value?.ToString()?.Trim() ?? string.Empty; await SaveAiConfigSafeAsync(); }" />
+                                    }
+                                </div>
+
+                                <div>
+                                    <label class="wm-label" style="font-size: 0.75rem;">@(aiConfig.RequiresApiKey ? Loc["PdfWordAiApiKeyLabel"] : Loc["PdfWordAiApiKeyOptional"])</label>
+                                    <div style="display: flex; gap: 0.35rem;">
+                                        <input type="@(showAiApiKey ? "text" : "password")"
+                                               class="compact-input"
+                                               dir="ltr"
+                                               autocomplete="off"
+                                               placeholder="@(aiConfig.RequiresApiKey ? "sk-... / AIza..." : "Optional")"
+                                               style="flex: 1; font-size: 0.78rem; padding: 0.38rem 0.55rem;"
+                                               value="@aiConfig.ApiKey"
+                                               @onchange="async e => { aiConfig.ApiKey = e.Value?.ToString() ?? string.Empty; await SaveAiConfigSafeAsync(); }" />
+                                        <button type="button" class="wm-preset-chip" style="padding: 0.3rem 0.5rem; font-size: 0.75rem;" @onclick="() => showAiApiKey = !showAiApiKey">
+                                            @(showAiApiKey ? "🙈" : "👁️")
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.74rem; color: var(--text-secondary); cursor: pointer;">
+                                    <input type="checkbox"
+                                           checked="@aiConfig.PersistInLocalStorage"
+                                           @onchange="async e => { aiConfig.PersistInLocalStorage = e.Value is bool b && b; await SaveAiConfigSafeAsync(); }"
+                                           style="width: 14px; height: 14px; accent-color: #1D4ED8;" />
+                                    <span>@Loc["PdfWordAiPersistDevice"]</span>
+                                </label>
+
+                                <div style="display: flex; gap: 0.4rem;">
+                                    <button type="button" class="wm-preset-chip" style="flex: 1; font-size: 0.76rem; padding: 0.38rem 0.5rem;" disabled="@isTestingAi" @onclick="TestAiConnectionAsync">
+                                        @(isTestingAi ? Loc["PdfWordAiTesting"] : Loc["PdfWordAiTestBtn"])
+                                    </button>
+                                    <button type="button" class="wm-preset-chip" style="font-size: 0.76rem; padding: 0.38rem 0.55rem; color: var(--danger);" @onclick="ClearAiConfigAsync">
+                                        @Loc["PdfWordAiClearBtn"]
+                                    </button>
+                                </div>
+
+                                @if (aiTestResult != null)
+                                {
+                                    <div style="font-size: 0.74rem; padding: 0.4rem 0.55rem; border-radius: 6px; background: @(aiTestResult.Success ? "#ECFDF5" : "#FEF2F2"); color: @(aiTestResult.Success ? "#065F46" : "#991B1B"); border: 1px solid @(aiTestResult.Success ? "#A7F3D0" : "#FECACA");">
+                                        @(aiTestResult.Success ? "✓ " : "✗ ")@aiTestResult.Message
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    @if (!aiConfig.Enabled)
+                    {
+                        <!-- Local Offline OCR Mode -->
+                        <div class="wm-section">
                         <label class="wm-label">@Loc["PdfWordOcrSectionLabel"]</label>
                         <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem;">
                             <button type="button"
@@ -285,7 +418,8 @@
                                 </div>
                             </div>
                         }
-                    </div>
+                        </div>
+                    }
 
                     <!-- BiDi Text & Table Direction -->
                     <div class="wm-section">
@@ -408,6 +542,12 @@
 
     private readonly FileUploadProgressState uploadState = new();
     private PdfToWordOptions options = new();
+    private AiVisionConfig aiConfig = new();
+    private bool aiConfigLoaded = false;
+    private bool useCustomAiModel = false;
+    private bool showAiApiKey = false;
+    private bool isTestingAi = false;
+    private AiConnectionTestResult? aiTestResult;
     private DocumentItem? selectedFile;
     private PdfToWordInspectionInfo? inspection;
     private HashSet<int> scannedPageSet = new();
@@ -441,6 +581,25 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender && !aiConfigLoaded)
+        {
+            aiConfigLoaded = true;
+            try
+            {
+                string savedJson = await JS.InvokeAsync<string>("mnshor.loadAiVisionConfig");
+                if (!string.IsNullOrWhiteSpace(savedJson))
+                {
+                    var loaded = System.Text.Json.JsonSerializer.Deserialize<AiVisionConfig>(savedJson);
+                    if (loaded != null)
+                    {
+                        aiConfig = loaded;
+                        StateHasChanged();
+                    }
+                }
+            }
+            catch { }
+        }
+
         if (needsPreviewInit && selectedFile != null)
         {
             needsPreviewInit = false;
@@ -651,18 +810,77 @@
 
         try
         {
-            var pagesToOcr = options.OcrMode switch
-            {
-                PdfOcrMode.ForceAllPages => options.SelectedPages.OrderBy(p => p).ToList(),
-                PdfOcrMode.Auto => options.SelectedPages
-                    .Where(p => scannedPageSet.Contains(p) || garbledPageSet.Contains(p))
-                    .OrderBy(p => p)
-                    .ToList(),
-                _ => new List<int>()
-            };
-
+            var aiStructuredPages = new List<AiStructuredPage>();
             var ocrResults = new List<PdfOcrPageResult>();
             var fallbacks = new List<PdfRenderedFallbackPage>();
+
+            if (aiConfig.Enabled)
+            {
+                if (aiConfig.RequiresApiKey && string.IsNullOrWhiteSpace(aiConfig.ApiKey))
+                {
+                    errorMessage = Loc.IsRtl
+                        ? "يرجى إدخال مفتاح API أو اختيار Local LLM (Ollama) في الوضع المتقدم."
+                        : "Please enter your API key or choose Local LLM (Ollama) in Advanced AI mode.";
+                    return;
+                }
+
+                await SaveAiConfigSafeAsync();
+                var targetAiPages = options.SelectedPages.OrderBy(p => p).ToList();
+                try
+                {
+                    await JS.InvokeAsync<int>("mnshor.openPdfForImages", selectedFile.Data);
+                    for (int i = 0; i < targetAiPages.Count; i++)
+                    {
+                        int pNum = targetAiPages[i];
+                        convertStatusText = $"{Loc["PdfWordAiAnalyzingPage"]} {pNum} ({i + 1}/{targetAiPages.Count})";
+                        convertProgressPercent = Math.Clamp(8 + (int)Math.Round(((i + 0.5) / Math.Max(1, targetAiPages.Count)) * 78.0), 8, 86);
+                        StateHasChanged();
+
+                        var dto = await JS.InvokeAsync<JsRenderedScannedDto?>(
+                            "mnshor.renderSinglePdfPageToImage",
+                            pNum,
+                            2.0f,
+                            "image/jpeg",
+                            0.88f);
+
+                        if (dto != null && !string.IsNullOrEmpty(dto.ImageBase64))
+                        {
+                            byte[] imgBytes = Convert.FromBase64String(dto.ImageBase64);
+                            var structured = await AiVisionClient.ExtractStructuredPageAsync(
+                                imgBytes,
+                                "image/jpeg",
+                                pNum,
+                                dto.WidthPoints > 36 ? dto.WidthPoints : 595.28,
+                                dto.HeightPoints > 36 ? dto.HeightPoints : 841.89,
+                                aiConfig,
+                                options.DirectionMode);
+
+                            if (structured.Elements.Count > 0)
+                            {
+                                aiStructuredPages.Add(structured);
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    try { await JS.InvokeVoidAsync("mnshor.closePdfForImages"); } catch { }
+                }
+            }
+
+            var aiCompletedSet = aiStructuredPages.Select(p => p.PageNumber).ToHashSet();
+
+            var pagesToOcr = aiConfig.Enabled
+                ? new List<int>()
+                : options.OcrMode switch
+                {
+                    PdfOcrMode.ForceAllPages => options.SelectedPages.Where(p => !aiCompletedSet.Contains(p)).OrderBy(p => p).ToList(),
+                    PdfOcrMode.Auto => options.SelectedPages
+                        .Where(p => !aiCompletedSet.Contains(p) && (scannedPageSet.Contains(p) || garbledPageSet.Contains(p)))
+                        .OrderBy(p => p)
+                        .ToList(),
+                    _ => new List<int>()
+                };
 
             if (pagesToOcr.Count > 0)
             {
@@ -704,7 +922,7 @@
             // For scanned pages where OCR was disabled or yielded zero text, render crisp high-res PNG fallbacks
             var ocrSuccessPages = ocrResults.Select(o => o.PageNumber).ToHashSet();
             var scannedFallbackPages = options.SelectedPages
-                .Where(p => scannedPageSet.Contains(p) && !ocrSuccessPages.Contains(p))
+                .Where(p => !aiCompletedSet.Contains(p) && scannedPageSet.Contains(p) && !ocrSuccessPages.Contains(p))
                 .OrderBy(p => p)
                 .ToList();
 
@@ -759,7 +977,8 @@
                 options,
                 fallbacks,
                 progress,
-                ocrResults);
+                ocrResults,
+                aiStructuredPages);
 
             if (lastResult.Success)
             {
@@ -821,9 +1040,85 @@
         try { await JS.InvokeVoidAsync("mnshor.closePdfForOcr"); } catch { }
     }
 
+    private async Task SelectLayoutModeAsync(PdfToWordLayoutMode mode)
+    {
+        options.LayoutMode = mode;
+        aiConfig.Enabled = false;
+        aiTestResult = null;
+        await SaveAiConfigSafeAsync();
+    }
+
+    private async Task SelectAiVisionModeAsync()
+    {
+        aiConfig.Enabled = true;
+        options.LayoutMode = PdfToWordLayoutMode.FlowingEditable;
+        aiTestResult = null;
+        await SaveAiConfigSafeAsync();
+    }
+
+    private async Task SelectAiProviderAsync(AiVisionProvider provider)
+    {
+        aiConfig.ApplyProviderDefaults(provider);
+        useCustomAiModel = AiVisionConfig.GetPresetModels(provider).Count == 0;
+        aiTestResult = null;
+        await SaveAiConfigSafeAsync();
+    }
+
+    private async Task OnAiModelPresetChangedAsync(ChangeEventArgs e)
+    {
+        string selected = e.Value?.ToString() ?? string.Empty;
+        if (selected == "__other__")
+        {
+            useCustomAiModel = true;
+            return;
+        }
+
+        useCustomAiModel = false;
+        aiConfig.ModelName = selected;
+        aiTestResult = null;
+        await SaveAiConfigSafeAsync();
+    }
+
+    private async Task TestAiConnectionAsync()
+    {
+        isTestingAi = true;
+        aiTestResult = null;
+        StateHasChanged();
+        try
+        {
+            await SaveAiConfigSafeAsync();
+            aiTestResult = await AiVisionClient.TestConnectionAsync(aiConfig);
+        }
+        finally
+        {
+            isTestingAi = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SaveAiConfigSafeAsync()
+    {
+        try
+        {
+            string json = System.Text.Json.JsonSerializer.Serialize(aiConfig);
+            await JS.InvokeVoidAsync("mnshor.saveAiVisionConfig", json, aiConfig.PersistInLocalStorage);
+        }
+        catch { }
+    }
+
+    private async Task ClearAiConfigAsync()
+    {
+        aiConfig = new AiVisionConfig { Enabled = aiConfig.Enabled };
+        useCustomAiModel = false;
+        aiTestResult = null;
+        try { await JS.InvokeVoidAsync("mnshor.clearAiVisionConfig"); } catch { }
+    }
+
     private sealed class JsRenderedScannedDto
     {
         public int PageNumber { get; set; }
         public string? ImageBase64 { get; set; }
+        public double WidthPoints { get; set; }
+        public double HeightPoints { get; set; }
     }
 }

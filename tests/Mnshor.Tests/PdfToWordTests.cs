@@ -117,8 +117,8 @@ public class PdfToWordTests
         };
         var spaceLine = ArabicPdfTextNormalizer.ReconstructLine(narrowSpaceGlyphs);
         Assert.Equal("التحول الرقمي", spaceLine.PlainText);
-        Assert.Equal("Tahoma", spaceLine.Runs[0].FontName);
-        Assert.InRange(spaceLine.Runs[0].WidthScalePercent, 70, 95);
+        Assert.Equal("Segoe UI", spaceLine.Runs[0].FontName);
+        Assert.Equal(100, spaceLine.Runs[0].WidthScalePercent);
 
         // 2. Arabic label + colon + URL must NOT merge or reverse the URL
         var urlGlyphs = new List<ArabicPdfTextNormalizer.PositionedGlyph>();
@@ -156,7 +156,7 @@ public class PdfToWordTests
         Assert.Equal("(توثيق)", bracketLine.PlainText);
 
         // 4. Smart dynamic font classification across diverse PDF font families
-        Assert.Equal("Tahoma", ArabicPdfTextNormalizer.ResolveFontProfile("ABCDEE+HRSD-Regular", isArabic: true).FontName);
+        Assert.Equal("Segoe UI", ArabicPdfTextNormalizer.ResolveFontProfile("ABCDEE+HRSD-Regular", isArabic: true).FontName);
         Assert.Equal("Simplified Arabic", ArabicPdfTextNormalizer.ResolveFontProfile("ABCDEF+Amiri-Regular", isArabic: true).FontName);
         Assert.Equal("Dubai", ArabicPdfTextNormalizer.ResolveFontProfile("ABCDEF+Dubai-Medium", isArabic: true).FontName);
         Assert.Equal("Times New Roman", ArabicPdfTextNormalizer.ResolveFontProfile("ABCDEF+MinionPro-Regular", isArabic: false).FontName);
@@ -618,6 +618,239 @@ public class PdfToWordTests
         Assert.Contains("2026", txt);
         Assert.Contains("الخصوصية", txt);
         Assert.Contains("\t", txt);
+    }
+
+    [Fact]
+    public async Task AutoRotatedSidewaysOcrScan_SwapsPageToLandscapeAndClearsUnrotatedScanImage()
+    {
+        // Portrait A4 PDF (595 x 842) containing a full-page sideways scanned certificate image
+        byte[] pngBytes;
+        using (var bmp = new SKBitmap(595, 842))
+        using (var canvas = new SKCanvas(bmp))
+        {
+            canvas.Clear(SKColors.White);
+            using var skImg = SKImage.FromBitmap(bmp);
+            using var encoded = skImg.Encode(SKEncodedImageFormat.Png, 100);
+            pngBytes = encoded.ToArray();
+        }
+
+        byte[] scannedPdfBytes;
+        using (var pdf = new PdfDocument())
+        {
+            var page = pdf.AddPage();
+            using var gfx = XGraphics.FromPdfPage(page);
+            using var imgStream = new MemoryStream(pngBytes, writable: false);
+            using var xImg = XImage.FromStream(imgStream);
+            gfx.DrawImage(xImg, 0, 0, page.Width.Point, page.Height.Point);
+
+            using var outPdf = new MemoryStream();
+            pdf.Save(outPdf, false);
+            scannedPdfBytes = outPdf.ToArray();
+        }
+
+        // PaddleOCR auto-rotated the sideways scan 270°, swapping dimensions to Landscape (842 x 595)
+        var rotatedOcrPage = new PdfOcrPageResult
+        {
+            PageNumber = 1,
+            PageWidthPt = 842,
+            PageHeightPt = 595,
+            MeanConfidence = 95,
+            Lines =
+            [
+                new PdfOcrLine
+                {
+                    BlockNum = 1, ParNum = 1, LineNum = 1,
+                    LeftPt = 280, RightPt = 560, TopPt = 90, BottomPt = 118, FontSizePt = 22, Confidence = 96,
+                    Words =
+                    [
+                        new PdfOcrWord { Text = "شهادة", LeftPt = 480, RightPt = 560, TopPt = 90, BottomPt = 118, Confidence = 97 },
+                        new PdfOcrWord { Text = "تقدير", LeftPt = 390, RightPt = 470, TopPt = 90, BottomPt = 118, Confidence = 96 },
+                        new PdfOcrWord { Text = "١٤٤٨", LeftPt = 280, RightPt = 360, TopPt = 90, BottomPt = 118, Confidence = 95 }
+                    ]
+                }
+            ]
+        };
+
+        var res = await _pdfToWord.ConvertPdfToDocxAsync(
+            new DocumentItem { FileName = "SidewaysCert.pdf", Data = scannedPdfBytes, Size = scannedPdfBytes.Length },
+            options: new PdfToWordOptions { LayoutMode = PdfToWordLayoutMode.FlowingEditable },
+            ocrPageResults: [rotatedOcrPage]);
+
+        Assert.True(res.Success, res.ErrorMessage);
+
+        using var ms = new MemoryStream(res.OutputData, writable: false);
+        using var outDoc = WordprocessingDocument.Open(ms, isEditable: false);
+        var body = outDoc.MainDocumentPart!.Document!.Body!;
+
+        // Unrotated sideways scan bitmap MUST be cleared (not left behind!)
+        Assert.Empty(outDoc.MainDocumentPart.ImageParts);
+        Assert.Contains("شهادة تقدير ١٤٤٨", body.InnerText);
+
+        // Word section should be Landscape
+        var pgSz = body.Descendants<DocumentFormat.OpenXml.Wordprocessing.PageSize>().Last();
+        Assert.Equal(PageOrientationValues.Landscape, pgSz.Orient?.Value);
+    }
+
+    [Fact]
+    public async Task ContrastInvariant_WhiteTextOnDarkBanner_PreservesShadingAndNeverEmitsInvisibleWhiteText()
+    {
+        byte[] pdfBytes;
+        using (var pdf = new PdfDocument())
+        {
+            var page = pdf.AddPage();
+            using var gfx = XGraphics.FromPdfPage(page);
+            var font = new XFont("Arial", 13, XFontStyleEx.Bold);
+
+            // 1. White text inside a dark gray banner box -> must emit <w:shd> + white text
+            gfx.DrawRectangle(new XSolidBrush(XColor.FromArgb(120, 120, 120)), 60, 80, 220, 28);
+            gfx.DrawString("Dark Banner Header", font, XBrushes.White, new XPoint(80, 99));
+
+            // 2. White text on bare white background -> contrast invariant must clamp color to dark slate!
+            gfx.DrawString("Bare White Text", font, XBrushes.White, new XPoint(80, 160));
+
+            using var outPdf = new MemoryStream();
+            pdf.Save(outPdf, false);
+            pdfBytes = outPdf.ToArray();
+        }
+
+        var res = await _pdfToWord.ConvertPdfToDocxAsync(
+            new DocumentItem { FileName = "Contrast.pdf", Data = pdfBytes, Size = pdfBytes.Length });
+
+        Assert.True(res.Success, res.ErrorMessage);
+
+        using var ms = new MemoryStream(res.OutputData, writable: false);
+        using var outDoc = WordprocessingDocument.Open(ms, isEditable: false);
+        var paragraphs = outDoc.MainDocumentPart!.Document!.Body!.Elements<Paragraph>().ToList();
+
+        var bannerPara = paragraphs.First(p => p.InnerText.Contains("Dark Banner Header"));
+        var bannerShd = bannerPara.ParagraphProperties?.GetFirstChild<DocumentFormat.OpenXml.Wordprocessing.Shading>();
+        Assert.NotNull(bannerShd);
+        Assert.False(string.IsNullOrWhiteSpace(bannerShd.Fill?.Value));
+
+        var barePara = paragraphs.First(p => p.InnerText.Contains("Bare White Text"));
+        var bareColor = barePara.Descendants<Color>().FirstOrDefault()?.Val?.Value;
+        Assert.NotEqual("FFFFFF", bareColor, StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AiVisionClient_ParseStructuredPageJson_HandlesMarkdownFencesAndNormalizesHexAndSpans()
+    {
+        const string rawLlmOutput = """
+            Here is the extracted page JSON:
+            ```json
+            {
+              "direction": "rtl",
+              "elements": [
+                { "type": "banner", "text": "الموضوع", "fillHex": "#7f7f7f", "textHex": "#fff", "align": "start" },
+                { "type": "table", "direction": "rtl", "bordered": true, "rows": [
+                  [
+                    { "text": "الاسم", "bold": true, "fillHex": "#d9d9d9", "colSpan": 2, "rowSpan": 1 }
+                  ],
+                  [
+                    { "text": "ايمن خلف الحسيني", "colSpan": 1, "rowSpan": 2 },
+                    { "text": "4420085", "colSpan": 1, "rowSpan": 1 }
+                  ]
+                ]}
+              ]
+            }
+            ```
+            """;
+
+        var parsed = LocalAiVisionClient.ParseStructuredPageJson(rawLlmOutput, pageNumber: 1, pageWidthPt: 595, pageHeightPt: 842);
+
+        Assert.Equal("rtl", parsed.Direction);
+        Assert.Equal(2, parsed.Elements.Count);
+        Assert.Equal("7F7F7F", parsed.Elements[0].FillHex);
+        Assert.Equal("FFFFFF", parsed.Elements[0].TextHex);
+        Assert.Equal(2, parsed.Elements[1].Rows[0][0].ColSpan);
+        Assert.Equal(2, parsed.Elements[1].Rows[1][0].RowSpan);
+    }
+
+    [Fact]
+    public async Task AiStructuredPage_BuildsNativeRtlWordDocxHtmlAndTxt_WithBannersAndMergedTableCells()
+    {
+        byte[] dummyPdfBytes;
+        using (var pdf = new PdfDocument())
+        {
+            pdf.AddPage();
+            using var msPdf = new MemoryStream();
+            pdf.Save(msPdf, false);
+            dummyPdfBytes = msPdf.ToArray();
+        }
+
+        var aiPage = new AiStructuredPage
+        {
+            PageNumber = 1,
+            PageWidthPt = 595.28,
+            PageHeightPt = 841.89,
+            Direction = "rtl",
+            Elements =
+            [
+                new AiDocumentElement { Type = "banner", Text = "الموضوع", FillHex = "7F7F7F", TextHex = "FFFFFF" },
+                new AiDocumentElement { Type = "paragraph", Text = "طلب موافقة ابتعاث الخاص بـ ايمن خلف محمد الحسيني" },
+                new AiDocumentElement
+                {
+                    Type = "table",
+                    Direction = "rtl",
+                    Bordered = true,
+                    Rows =
+                    [
+                        [
+                            new AiTableCell { Text = "تفاصيل مقدم الطلب", Bold = true, FillHex = "D9D9D9", ColSpan = 2 }
+                        ],
+                        [
+                            new AiTableCell { Text = "الاسم", Bold = true, FillHex = "E2E8F0", RowSpan = 2 },
+                            new AiTableCell { Text = "ايمن خلف الحسيني" }
+                        ],
+                        [
+                            new AiTableCell { Text = "الرقم الوظيفي: 4420085" }
+                        ]
+                    ]
+                }
+            ]
+        };
+
+        var docItem = new DocumentItem { FileName = "Scholarship.pdf", Data = dummyPdfBytes, Size = dummyPdfBytes.Length };
+
+        // 1. DOCX
+        var docxRes = await _pdfToWord.ConvertPdfToDocxAsync(
+            docItem,
+            new PdfToWordOptions { OutputFormat = PdfToWordOutputFormat.Docx },
+            aiStructuredPages: [aiPage]);
+        Assert.True(docxRes.Success, docxRes.ErrorMessage);
+
+        using (var ms = new MemoryStream(docxRes.OutputData, writable: false))
+        using (var outDoc = WordprocessingDocument.Open(ms, isEditable: false))
+        {
+            var body = outDoc.MainDocumentPart!.Document!.Body!;
+            Assert.Contains("طلب موافقة ابتعاث", body.InnerText);
+            Assert.NotEmpty(body.Descendants<DocumentFormat.OpenXml.Wordprocessing.Shading>().Where(s => s.Fill?.Value == "7F7F7F"));
+            Assert.NotEmpty(body.Descendants<BiDiVisual>());
+            Assert.Contains(body.Descendants<GridSpan>(), gs => gs.Val?.Value == 2);
+            Assert.Contains(body.Descendants<VerticalMerge>(), vm => vm.Val?.Value == MergedCellValues.Restart);
+            Assert.Contains(body.Descendants<VerticalMerge>(), vm => vm.Val?.Value == MergedCellValues.Continue);
+        }
+
+        // 2. HTML
+        var htmlRes = await _pdfToWord.ConvertPdfToDocxAsync(
+            docItem,
+            new PdfToWordOptions { OutputFormat = PdfToWordOutputFormat.Html },
+            aiStructuredPages: [aiPage]);
+        Assert.True(htmlRes.Success, htmlRes.ErrorMessage);
+        string html = System.Text.Encoding.UTF8.GetString(htmlRes.OutputData);
+        Assert.Contains("colspan=\"2\"", html);
+        Assert.Contains("rowspan=\"2\"", html);
+        Assert.Contains("#7F7F7F", html);
+
+        // 3. TXT
+        var txtRes = await _pdfToWord.ConvertPdfToDocxAsync(
+            docItem,
+            new PdfToWordOptions { OutputFormat = PdfToWordOutputFormat.Txt },
+            aiStructuredPages: [aiPage]);
+        Assert.True(txtRes.Success, txtRes.ErrorMessage);
+        string txt = System.Text.Encoding.UTF8.GetString(txtRes.OutputData);
+        Assert.Contains("موافقة ابتعاث", txt);
+        Assert.Contains("4420085", txt);
     }
 
     private static byte[] BuildSampleDocx(

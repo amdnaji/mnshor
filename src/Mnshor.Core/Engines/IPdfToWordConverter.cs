@@ -13,5 +13,6 @@ public interface IPdfToWordConverter
         PdfToWordOptions? options = null,
         IReadOnlyList<PdfRenderedFallbackPage>? scannedFallbacks = null,
         IProgress<(int Current, int Total, string Stage)>? progress = null,
-        IReadOnlyList<PdfOcrPageResult>? ocrPageResults = null);
+        IReadOnlyList<PdfOcrPageResult>? ocrPageResults = null,
+        IReadOnlyList<AiStructuredPage>? aiStructuredPages = null);
 }

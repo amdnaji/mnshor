@@ -664,6 +664,8 @@ window.mnshor.renderSinglePdfPageToImage = async function (pageNum, scale, mimeT
         pageNumber: pageNum,
         widthPx: canvas.width,
         heightPx: canvas.height,
+        widthPoints: viewport.width / renderScale,
+        heightPoints: viewport.height / renderScale,
         imageBase64: base64
     };
 };
@@ -1458,4 +1460,40 @@ window.mnshor.closePdfForOcr = async function () {
         try { await task.destroy(); } catch { }
     }
 };
+
+// =========================================================================
+// Secure Local AI Vision Config Storage (Session-Only default or Device-Local)
+// =========================================================================
+
+window.mnshor._aiCfgKey = 'mnshor_ai_vision_cfg_v1';
+
+window.mnshor.loadAiVisionConfig = function () {
+    try {
+        return sessionStorage.getItem(window.mnshor._aiCfgKey)
+            || localStorage.getItem(window.mnshor._aiCfgKey)
+            || '';
+    } catch {
+        return '';
+    }
+};
+
+window.mnshor.saveAiVisionConfig = function (jsonStr, persistLocal) {
+    try {
+        if (persistLocal) {
+            localStorage.setItem(window.mnshor._aiCfgKey, jsonStr || '');
+            sessionStorage.removeItem(window.mnshor._aiCfgKey);
+        } else {
+            sessionStorage.setItem(window.mnshor._aiCfgKey, jsonStr || '');
+            localStorage.removeItem(window.mnshor._aiCfgKey);
+        }
+    } catch { }
+};
+
+window.mnshor.clearAiVisionConfig = function () {
+    try {
+        sessionStorage.removeItem(window.mnshor._aiCfgKey);
+        localStorage.removeItem(window.mnshor._aiCfgKey);
+    } catch { }
+};
+
 

@@ -160,7 +160,8 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
     /// </summary>
     private static bool IsPageGarbledFont(Page page)
     {
-        int garbledChars = 0;
+        int puaOrReplacementChars = 0;
+        int controlChars = 0;
         int validReadableChars = 0;
 
         foreach (var letter in page.Letters)
@@ -173,11 +174,13 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                 if (char.IsWhiteSpace(ch))
                     continue;
 
-                if (ch == '\uFFFD' ||
-                    (ch >= '\uE000' && ch <= '\uF8FF') ||
-                    (ch < 0x20 && ch != '\0' && ch != '\t' && ch != '\n' && ch != '\r'))
+                if (ch == '\uFFFD' || (ch >= '\uE000' && ch <= '\uF8FF'))
                 {
-                    garbledChars++;
+                    puaOrReplacementChars++;
+                }
+                else if (ch < 0x20 && ch != '\0' && ch != '\t' && ch != '\n' && ch != '\r')
+                {
+                    controlChars++;
                 }
                 else if (char.IsLetterOrDigit(ch))
                 {
@@ -186,7 +189,12 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
             }
         }
 
-        return garbledChars >= 4 && garbledChars >= validReadableChars * 0.45;
+        // Even 3+ PUA / U+FFFD characters (e.g., Arabic fonts mapping only ف/ق to PUA) prove a broken ToUnicode CMap
+        if (puaOrReplacementChars >= 3)
+            return true;
+
+        int totalGarbled = puaOrReplacementChars + controlChars;
+        return totalGarbled >= 4 && totalGarbled >= validReadableChars * 0.45;
     }
 
     public async Task<ExecutionResult> ConvertPdfToDocxAsync(
@@ -194,7 +202,8 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
         PdfToWordOptions? options = null,
         IReadOnlyList<PdfRenderedFallbackPage>? scannedFallbacks = null,
         IProgress<(int Current, int Total, string Stage)>? progress = null,
-        IReadOnlyList<PdfOcrPageResult>? ocrPageResults = null)
+        IReadOnlyList<PdfOcrPageResult>? ocrPageResults = null,
+        IReadOnlyList<AiStructuredPage>? aiStructuredPages = null)
     {
         if (document == null || document.Data == null || document.Data.Length == 0)
         {
@@ -232,6 +241,18 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                     }
                 }
 
+                var aiMap = new Dictionary<int, AiStructuredPage>();
+                if (aiStructuredPages != null)
+                {
+                    foreach (var ap in aiStructuredPages)
+                    {
+                        if (ap != null && ap.Elements is { Count: > 0 })
+                        {
+                            aiMap[ap.PageNumber] = ap;
+                        }
+                    }
+                }
+
                 using var pdf = PdfDocument.Open(document.Data, new ParsingOptions { ClipPaths = false });
                 int totalPdfPages = pdf.NumberOfPages;
                 if (totalPdfPages == 0)
@@ -256,26 +277,57 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                     double pageW = page.Width > 36 ? page.Width : 595.28;
                     double pageH = page.Height > 36 ? page.Height : 841.89;
 
-                    bool hasOcr = ocrMap.TryGetValue(pageNum, out var ocrData) && ocrData.Lines.Count > 0;
-                    var primitives = ExtractPagePrimitives(page, options.IncludeImages, inspectOnly: false);
+                    AiStructuredPage? aiData = null;
+                    bool hasAi = aiMap.TryGetValue(pageNum, out aiData) && aiData != null && aiData.Elements.Count > 0;
+                    PdfOcrPageResult? ocrData = null;
+                    bool hasOcr = !hasAi && ocrMap.TryGetValue(pageNum, out ocrData) && ocrData != null && ocrData.Lines.Count > 0;
+                    var primitives = hasAi
+                        ? new PagePrimitives { PageWidth = pageW, PageHeight = pageH }
+                        : ExtractPagePrimitives(page, options.IncludeImages, inspectOnly: false);
 
                     List<ArabicPdfTextNormalizer.ReconstructedLine> lines;
                     bool isScannedImageFallback = false;
 
-                    if (hasOcr && ocrData != null)
+                    if (hasAi && aiData != null)
+                    {
+                        if (aiData.PageWidthPt > 36 && aiData.PageHeightPt > 36)
+                        {
+                            pageW = aiData.PageWidthPt;
+                            pageH = aiData.PageHeightPt;
+                        }
+                        if (string.Equals(aiData.Direction, "rtl", StringComparison.OrdinalIgnoreCase))
+                        {
+                            docHasArabic = true;
+                        }
+                        lines = new List<ArabicPdfTextNormalizer.ReconstructedLine>();
+                    }
+                    else if (hasOcr && ocrData != null)
                     {
                         // Adopt OCR-corrected page dimensions when Auto-Orientation rotated a sideways scan (e.g., Landscape certificate)
+                        bool ocrRotatedPage = false;
                         if (ocrData.PageWidthPt > 36 && ocrData.PageHeightPt > 36)
                         {
+                            ocrRotatedPage = Math.Abs(ocrData.PageWidthPt - pageW) > 5.0 ||
+                                             Math.Abs(ocrData.PageHeightPt - pageH) > 5.0;
                             pageW = ocrData.PageWidthPt;
                             pageH = ocrData.PageHeightPt;
                         }
                         lines = BuildLinesAndGlyphsFromOcr(ocrData, primitives, options.DirectionMode);
-                        // Remove full-page background scan bitmaps when OCR successfully extracted editable text
-                        if (options.LayoutMode == PdfToWordLayoutMode.FlowingEditable)
+                        // Clear unrotated primitives when OCR auto-rotated the page, or strip full-page scan bitmaps
+                        if (ocrRotatedPage)
                         {
+                            primitives.Images.Clear();
+                            primitives.HorizontalRules.Clear();
+                            primitives.VerticalRules.Clear();
+                            primitives.ShadedBoxes.Clear();
+                            primitives.Hyperlinks.Clear();
+                        }
+                        else if (options.LayoutMode == PdfToWordLayoutMode.FlowingEditable)
+                        {
+                            double pageArea = pageW * pageH;
                             primitives.Images.RemoveAll(img =>
-                                img.Width >= pageW * 0.72 && img.Height >= pageH * 0.72);
+                                (img.Width * img.Height) >= pageArea * 0.55 ||
+                                (img.Width >= pageW * 0.72 && img.Height >= pageH * 0.72));
                         }
                     }
                     else
@@ -308,7 +360,8 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                         Primitives = primitives,
                         Lines = lines,
                         IsOcrPage = hasOcr,
-                        IsScannedImageFallback = isScannedImageFallback
+                        IsScannedImageFallback = isScannedImageFallback,
+                        AiPage = hasAi ? aiData : null
                     });
                 }
 
@@ -412,7 +465,16 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                         lastPageWidth = pData.PageWidth;
                         lastPageHeight = pData.PageHeight;
 
-                        if (pData.IsScannedImageFallback)
+                        if (pData.AiPage != null)
+                        {
+                            lastMarginLeft = 45;
+                            lastMarginRight = 45;
+                            lastMarginTop = 45;
+                            lastMarginBottom = 45;
+                            double aiContentWidth = Math.Max(120.0, pData.PageWidth - lastMarginLeft - lastMarginRight);
+                            EmitAiStructuredPageToWord(body, pData.AiPage, options, aiContentWidth, ref exportedParagraphs, ref exportedTables);
+                        }
+                        else if (pData.IsScannedImageFallback)
                         {
                             byte[]? pageImgBytes = null;
                             double imgW = pData.PageWidth - 72;
@@ -465,7 +527,7 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                                 pData.PageWidth,
                                 pData.PageHeight,
                                 pData.Lines,
-                                pData.Primitives.Images,
+                                pData.Primitives,
                                 options,
                                 ref drawingIdCounter,
                                 ref exportedParagraphs,
@@ -585,6 +647,7 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
         public required List<ArabicPdfTextNormalizer.ReconstructedLine> Lines { get; set; }
         public required bool IsOcrPage { get; init; }
         public required bool IsScannedImageFallback { get; init; }
+        public AiStructuredPage? AiPage { get; init; }
         public bool HasDetectedHeader { get; set; }
         public bool HasDetectedFooter { get; set; }
         public bool HasDetectedFooterPageNumber { get; set; }
@@ -985,7 +1048,7 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
         {
             string sz = ((int)Math.Round(info.HeaderFontSize * 2.0)).ToString(CultureInfo.InvariantCulture);
             var rPr = new RunProperties(
-                new RunFonts { Ascii = info.HeaderRtl ? "Tahoma" : "Calibri", HighAnsi = info.HeaderRtl ? "Tahoma" : "Calibri", ComplexScript = "Tahoma" },
+                new RunFonts { Ascii = info.HeaderRtl ? "Segoe UI" : "Calibri", HighAnsi = info.HeaderRtl ? "Segoe UI" : "Calibri", ComplexScript = "Segoe UI" },
                 new Color { Val = info.HeaderColorHex },
                 new FontSize { Val = sz },
                 new FontSizeComplexScript { Val = sz });
@@ -1036,7 +1099,7 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
             if (isRtl) pPr.AppendChild(new BiDi());
 
             var rPr = new RunProperties(
-                new RunFonts { Ascii = isRtl ? "Tahoma" : "Calibri", HighAnsi = isRtl ? "Tahoma" : "Calibri", ComplexScript = "Tahoma" },
+                new RunFonts { Ascii = isRtl ? "Segoe UI" : "Calibri", HighAnsi = isRtl ? "Segoe UI" : "Calibri", ComplexScript = "Segoe UI" },
                 new Color { Val = colorHex },
                 new FontSize { Val = "20" },
                 new FontSizeComplexScript { Val = "20" });
@@ -1913,6 +1976,125 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
             }
         }
 
+        // Pass A2: Generalized shaded header-bar + value-row form grids (e.g., 2..4 side-by-side shaded bars
+        // of height 15..48pt with aligned values underneath, common in government forms, invoices & reports)
+        var headerBars = primitives.ShadedBoxes
+            .Where(b => (b.Right - b.Left) >= pageWidth * 0.16 &&
+                        (b.Right - b.Left) <= pageWidth * 0.52 &&
+                        (b.BottomY - b.TopY) >= 15.0 &&
+                        (b.BottomY - b.TopY) < 48.0 &&
+                        !grids.Any(g => IsVerticallyInside(b.TopY, b.BottomY, g.TopY, g.BottomY)))
+            .OrderBy(b => b.TopY)
+            .ThenBy(b => b.Left)
+            .ToList();
+
+        var barRows = new List<(double TopY, double BotY, List<double> ColEdges)>();
+        var usedBar = new bool[headerBars.Count];
+        for (int i = 0; i < headerBars.Count; i++)
+        {
+            if (usedBar[i]) continue;
+            var seed = headerBars[i];
+            var rowBars = new List<ShadedBox> { seed };
+            usedBar[i] = true;
+
+            for (int j = i + 1; j < headerBars.Count; j++)
+            {
+                if (usedBar[j]) continue;
+                var cand = headerBars[j];
+                if (Math.Abs(cand.TopY - seed.TopY) <= 6.0 && Math.Abs(cand.BottomY - seed.BottomY) <= 6.0)
+                {
+                    bool disjointX = rowBars.All(rb => cand.Left >= rb.Right - 4.0 || cand.Right <= rb.Left + 4.0);
+                    if (disjointX)
+                    {
+                        rowBars.Add(cand);
+                        usedBar[j] = true;
+                    }
+                }
+            }
+
+            if (rowBars.Count is >= 2 and <= 4)
+            {
+                rowBars.Sort(static (a, b) => a.Left.CompareTo(b.Left));
+                double topY = rowBars.Min(b => b.TopY);
+                double botY = rowBars.Max(b => b.BottomY);
+
+                int populated = rowBars.Count(b =>
+                    lines.Any(l => IsVerticallyInside(l.Top, l.Bottom, b.TopY, b.BottomY) &&
+                                   ((l.Left + l.Right) * 0.5) >= b.Left - 4 &&
+                                   ((l.Left + l.Right) * 0.5) <= b.Right + 4));
+
+                if (populated >= 2)
+                {
+                    var cols = new List<double> { rowBars[0].Left };
+                    for (int k = 0; k < rowBars.Count - 1; k++)
+                        cols.Add((rowBars[k].Right + rowBars[k + 1].Left) * 0.5);
+                    cols.Add(rowBars[^1].Right);
+                    barRows.Add((topY, botY, cols));
+                }
+            }
+        }
+
+        // Group consecutive aligned shaded-bar rows (including their unshaded value lines below each bar) into one clean table
+        int brIdx = 0;
+        while (brIdx < barRows.Count)
+        {
+            var firstBar = barRows[brIdx];
+            var colEdges = firstBar.ColEdges;
+            var rowEdges = new List<double> { firstBar.TopY, firstBar.BotY };
+
+            int endIdx = brIdx;
+            while (endIdx + 1 < barRows.Count)
+            {
+                var nextBar = barRows[endIdx + 1];
+                bool sameCols = nextBar.ColEdges.Count == colEdges.Count &&
+                                Enumerable.Range(0, colEdges.Count).All(c => Math.Abs(nextBar.ColEdges[c] - colEdges[c]) <= 14.0);
+                double gapToNextBar = nextBar.TopY - barRows[endIdx].BotY;
+
+                if (sameCols && gapToNextBar >= 2.0 && gapToNextBar <= 65.0)
+                {
+                    // Value row sits between current bar bottom and next bar top
+                    if (gapToNextBar >= 10.0)
+                        rowEdges.Add(nextBar.TopY);
+                    rowEdges.Add(nextBar.BotY);
+                    endIdx++;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            // Include trailing value line directly below the last shaded bar row (within 36pt)
+            double lastBarBot = barRows[endIdx].BotY;
+            var trailingValLines = lines
+                .Where(l => l.Top >= lastBarBot - 1.0 && l.Top <= lastBarBot + 36.0 &&
+                            l.Left >= colEdges[0] - 8.0 && l.Right <= colEdges[^1] + 8.0 &&
+                            !primitives.ShadedBoxes.Any(sb => IsVerticallyInside(l.Top, l.Bottom, sb.TopY, sb.BottomY)))
+                .ToList();
+
+            if (trailingValLines.Count > 0)
+            {
+                double valBot = trailingValLines.Max(l => l.Bottom) + 4.0;
+                if (valBot > rowEdges[^1] + 6.0)
+                    rowEdges.Add(valBot);
+            }
+
+            grids.Add(new DetectedTable
+            {
+                Left = colEdges[0],
+                Right = colEdges[^1],
+                TopY = rowEdges[0],
+                BottomY = rowEdges[^1],
+                ColumnEdgesX = colEdges,
+                RowEdgesY = rowEdges,
+                HasVisibleBorders = false,
+                BorderColorHex = "E2E8F0",
+                IsCardGrid = false
+            });
+
+            brIdx = endIdx + 1;
+        }
+
         // Pass B: Detect borderless 2..4-row multi-column KPI/card bands (e.g. 3 KPI numbers above 3 labels)
         var remaining = lines
             .Where(l => !grids.Any(g => IsVerticallyInside(l.Top, l.Bottom, g.TopY, g.BottomY)))
@@ -2022,6 +2204,7 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
             var group = new List<HorizontalRule> { seed };
             usedBands[i] = true;
 
+            bool groupHasVerticalBridges = false;
             for (int j = i + 1; j < hBands.Count; j++)
             {
                 if (usedBands[j]) continue;
@@ -2029,10 +2212,45 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
 
                 bool sameLeft = Math.Abs(cand.Left - seed.Left) <= 18.0;
                 bool sameRight = Math.Abs(cand.Right - seed.Right) <= 18.0;
-                bool gapReasonable = cand.Y - group[^1].Y <= 140.0 && cand.Y - group[^1].Y >= 8.0;
+                double prevY = group[^1].Y;
+                double gapY = cand.Y - prevY;
+                bool gapReasonable = gapY <= 140.0 && gapY >= 8.0;
 
-                if (sameLeft && sameRight && gapReasonable)
+                if (!sameLeft || !sameRight || !gapReasonable)
+                    continue;
+
+                // Universal Connected-Component rule (Camelot/Tabula):
+                // Check if vertical border segments actually bridge [prevY .. cand.Y]
+                bool bridgedByVertical = primitives.VerticalRules.Any(v =>
+                    v.X >= seed.Left - 6.0 && v.X <= seed.Right + 6.0 &&
+                    v.TopY <= prevY + 4.5 && v.BottomY >= cand.Y - 4.5);
+
+                if (bridgedByVertical)
                 {
+                    groupHasVerticalBridges = true;
+                    group.Add(cand);
+                    usedBands[j] = true;
+                }
+                else
+                {
+                    // If this table already has vertical borders, an unbridged gap means a SEPARATE table below!
+                    if (groupHasVerticalBridges)
+                        break;
+
+                    // Also do not bridge across a standalone shaded section banner between two separate tables
+                    bool hasBannerBetween = primitives.ShadedBoxes.Any(sb =>
+                        sb.TopY >= prevY + 1.0 && sb.BottomY <= cand.Y - 1.0 &&
+                        (sb.Right - sb.Left) < (seed.Right - seed.Left) * 0.72);
+                    if (hasBannerBetween)
+                        break;
+
+                    // Check if any vertical rule starts at cand.Y (meaning cand is the top of a new bordered table)
+                    bool candStartsNewBorderedTable = primitives.VerticalRules.Any(v =>
+                        v.X >= cand.Left - 6.0 && v.X <= cand.Right + 6.0 &&
+                        Math.Abs(v.TopY - cand.Y) <= 4.5 && v.BottomY > cand.Y + 8.0);
+                    if (candStartsNewBorderedTable)
+                        break;
+
                     group.Add(cand);
                     usedBands[j] = true;
                 }
@@ -2592,6 +2810,9 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
             flowItems.Sort(static (a, b) => a.TopY.CompareTo(b.TopY));
         }
 
+        bool pageHasBackdrop = hasFullPageBgImage ||
+                               (!string.IsNullOrEmpty(primitives.PageBackgroundHex) && IsDarkColorHex(primitives.PageBackgroundHex));
+
         double prevBottomY = margins.Top;
 
         foreach (var item in flowItems)
@@ -2615,6 +2836,9 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                         }
                     }
 
+                    bool overBackdrop = pageHasBackdrop ||
+                                        pItem.Lines.Any(l => IsLineOverBackgroundImage(l, anchoredFloatingImages));
+
                     var para = BuildFlowingParagraph(
                         mainPart,
                         pItem.Lines,
@@ -2623,7 +2847,9 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                         bodyFontSize,
                         verticalGapPt,
                         primitives.Hyperlinks,
-                        dividerHex);
+                        primitives.ShadedBoxes,
+                        dividerHex,
+                        overBackdrop);
                     body.AppendChild(para);
                     exportedParagraphs++;
                     break;
@@ -2825,7 +3051,9 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
         double bodyFontSize,
         double verticalGapBeforePt,
         List<ExtractedHyperlink> pageHyperlinks,
-        string? bottomDividerHex)
+        List<ShadedBox> shadedBoxes,
+        string? bottomDividerHex,
+        bool overBackdropImage = false)
     {
         var first = lines[0];
         bool isRtl = first.IsRtl;
@@ -2896,6 +3124,18 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
             LineRule = LineSpacingRuleValues.Auto
         });
 
+        string? paraFillHex = FindParagraphBackgroundHex(shadedBoxes, lines, pageW);
+        bool hasDarkBg = overBackdropImage || (!string.IsNullOrEmpty(paraFillHex) && IsDarkColorHex(paraFillHex));
+        if (!string.IsNullOrEmpty(paraFillHex))
+        {
+            pPr.AppendChild(new DocumentFormat.OpenXml.Wordprocessing.Shading
+            {
+                Val = ShadingPatternValues.Clear,
+                Color = "auto",
+                Fill = paraFillHex
+            });
+        }
+
         if (!string.IsNullOrEmpty(bottomDividerHex))
         {
             pPr.AppendChild(new ParagraphBorders(
@@ -2949,7 +3189,7 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                 }
                 else
                 {
-                    para.AppendChild(BuildOpenXmlRun(r.Text, r, isRtl));
+                    para.AppendChild(BuildOpenXmlRun(r.Text, r, isRtl, hasDarkBackground: hasDarkBg));
                 }
             }
         }
@@ -2996,7 +3236,7 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
             {
                 Text = title,
                 FontSize = line.DominantFontSize,
-                FontName = isRtl ? "Arial" : "Calibri",
+                FontName = isRtl ? "Segoe UI" : "Calibri",
                 IsBold = line.DominantBold,
                 IsItalic = false,
                 ColorHex = "262626",
@@ -3080,11 +3320,80 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
         return true;
     }
 
+    private static string? FindParagraphBackgroundHex(
+        List<ShadedBox> boxes,
+        List<ArabicPdfTextNormalizer.ReconstructedLine> lines,
+        double pageWidth)
+    {
+        if (boxes.Count == 0 || lines.Count == 0)
+            return null;
+
+        double pLeft = lines.Min(l => l.Left);
+        double pRight = lines.Max(l => l.Right);
+        double pTop = lines[0].Top;
+        double pBot = lines[^1].Bottom;
+        double cx = (pLeft + pRight) * 0.5;
+        double cy = (pTop + pBot) * 0.5;
+
+        string? bestFill = null;
+        double bestArea = double.MaxValue;
+
+        foreach (var b in boxes)
+        {
+            double bh = b.BottomY - b.TopY;
+            double bw = b.Right - b.Left;
+            if (bh > 80.0 || bw > pageWidth * 0.96)
+                continue;
+
+            if (cx >= b.Left - 4.0 && cx <= b.Right + 4.0 &&
+                cy >= b.TopY - 3.0 && cy <= b.BottomY + 3.0)
+            {
+                double area = bw * bh;
+                if (area < bestArea)
+                {
+                    bestArea = area;
+                    bestFill = b.FillHex;
+                }
+            }
+        }
+
+        return bestFill;
+    }
+
+    private static bool IsDarkColorHex(string hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex) || hex.Length != 6)
+            return false;
+        if (int.TryParse(hex[..2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int r) &&
+            int.TryParse(hex[2..4], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int g) &&
+            int.TryParse(hex[4..6], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int b))
+        {
+            double lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            return lum < 170.0;
+        }
+        return false;
+    }
+
+    private static bool IsVeryLightColorHex(string hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex) || hex.Length != 6)
+            return false;
+        if (int.TryParse(hex[..2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int r) &&
+            int.TryParse(hex[2..4], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int g) &&
+            int.TryParse(hex[4..6], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int b))
+        {
+            double lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            return lum >= 225.0;
+        }
+        return false;
+    }
+
     private static Run BuildOpenXmlRun(
         string text,
         ArabicPdfTextNormalizer.ReconstructedTextRun style,
         bool paragraphIsRtl,
-        bool forceHyperlinkStyle = false)
+        bool forceHyperlinkStyle = false,
+        bool hasDarkBackground = false)
     {
         var rPr = new RunProperties();
 
@@ -3094,7 +3403,7 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
         {
             Ascii = fontName,
             HighAnsi = fontName,
-            ComplexScript = hasArabic ? fontName : "Tahoma"
+            ComplexScript = hasArabic ? fontName : "Segoe UI"
         });
 
         if (style.IsBold)
@@ -3123,12 +3432,11 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
         else if (!string.IsNullOrEmpty(style.ColorHex) &&
                  !string.Equals(style.ColorHex, "000000", StringComparison.OrdinalIgnoreCase))
         {
-            rPr.AppendChild(new Color { Val = style.ColorHex });
-        }
-
-        if (style.WidthScalePercent is >= 65 and < 100)
-        {
-            rPr.AppendChild(new CharacterScale { Val = style.WidthScalePercent });
+            // Universal Contrast Invariant: never emit invisible white/very-light text on an unshaded white page
+            string safeColor = (!hasDarkBackground && IsVeryLightColorHex(style.ColorHex))
+                ? "1E293B"
+                : style.ColorHex;
+            rPr.AppendChild(new Color { Val = safeColor });
         }
 
         int halfPoints = (int)Math.Clamp(Math.Round(style.FontSize * 2.0), 12, 192);
@@ -3310,10 +3618,11 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                         }
                         pPr.AppendChild(new SpacingBetweenLines { Before = "20", After = "20", Line = "240", LineRule = LineSpacingRuleValues.Auto });
 
+                        bool cellHasDarkBg = !string.IsNullOrEmpty(cellFill) && IsDarkColorHex(cellFill);
                         var p = new Paragraph(pPr);
                         foreach (var run in cl.Runs)
                         {
-                            p.AppendChild(BuildOpenXmlRun(run.Text, run, cl.IsRtl || isRtlTable));
+                            p.AppendChild(BuildOpenXmlRun(run.Text, run, cl.IsRtl || isRtlTable, hasDarkBackground: cellHasDarkBg));
                         }
                         tc.AppendChild(p);
                     }
@@ -3384,20 +3693,53 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
     // Exact Layout Mode (Positioned OpenXML Frames <w:framePr>)
     // =========================================================================
 
+    private static bool IsLineOverBackgroundImage(
+        ArabicPdfTextNormalizer.ReconstructedLine line,
+        List<ExtractedImageElement> bgImages)
+    {
+        if (bgImages.Count == 0) return false;
+        double cx = (line.Left + line.Right) * 0.5;
+        double cy = (line.Top + line.Bottom) * 0.5;
+        foreach (var img in bgImages)
+        {
+            if (img.IsBackground) return true;
+            if (cx >= img.Left - 2 && cx <= img.Right + 2 && cy >= img.TopY - 2 && cy <= img.BottomY + 2)
+                return true;
+        }
+        return false;
+    }
+
     private static void EmitExactFramePage(
         MainDocumentPart mainPart,
         Body body,
         double pageW,
         double pageH,
         List<ArabicPdfTextNormalizer.ReconstructedLine> lines,
-        List<ExtractedImageElement> images,
+        PagePrimitives primitives,
         PdfToWordOptions options,
         ref uint drawingIdCounter,
         ref int exportedParagraphs,
         ref int exportedImages)
     {
+        var images = primitives.Images;
+        bool pageHasDarkBg = !string.IsNullOrEmpty(primitives.PageBackgroundHex) && IsDarkColorHex(primitives.PageBackgroundHex);
+
         if (options.IncludeImages)
         {
+            if (pageHasDarkBg && !images.Any(i => i.IsBackground))
+            {
+                var bgElem = new ExtractedImageElement
+                {
+                    PngBytes = CreateSolidColorPng(primitives.PageBackgroundHex!),
+                    Left = 0,
+                    Right = pageW,
+                    TopY = 0,
+                    BottomY = pageH,
+                    IsBackground = true
+                };
+                body.AppendChild(CreateAnchoredImageParagraph(mainPart, bgElem, ref drawingIdCounter));
+            }
+
             foreach (var img in images)
             {
                 var anchorPara = CreateAnchoredImageParagraph(mainPart, img, ref drawingIdCounter);
@@ -3431,10 +3773,23 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                 pPr.AppendChild(new BiDi());
             }
 
+            string? lineFillHex = FindCellBackgroundHex(primitives.ShadedBoxes, line.Left, line.Right, line.Top, line.Bottom);
+            bool overBgImg = options.IncludeImages && IsLineOverBackgroundImage(line, images);
+            bool lineHasDarkBg = pageHasDarkBg || overBgImg || (!string.IsNullOrEmpty(lineFillHex) && IsDarkColorHex(lineFillHex));
+            if (!overBgImg && !string.IsNullOrEmpty(lineFillHex))
+            {
+                pPr.AppendChild(new DocumentFormat.OpenXml.Wordprocessing.Shading
+                {
+                    Val = ShadingPatternValues.Clear,
+                    Color = "auto",
+                    Fill = lineFillHex
+                });
+            }
+
             var para = new Paragraph(pPr);
             foreach (var r in line.Runs)
             {
-                para.AppendChild(BuildOpenXmlRun(r.Text, r, line.IsRtl));
+                para.AppendChild(BuildOpenXmlRun(r.Text, r, line.IsRtl, hasDarkBackground: lineHasDarkBg));
             }
 
             body.AppendChild(para);
@@ -3648,7 +4003,7 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
             new DocDefaults(
                 new RunPropertiesDefault(
                     new RunPropertiesBaseStyle(
-                        new RunFonts { Ascii = "Calibri", HighAnsi = "Calibri", ComplexScript = "Tahoma" },
+                        new RunFonts { Ascii = "Calibri", HighAnsi = "Calibri", ComplexScript = "Segoe UI" },
                         new FontSize { Val = "22" },
                         new FontSizeComplexScript { Val = "22" },
                         new Languages { Val = "en-US", Bidi = "ar-SA" })),
@@ -3703,6 +4058,7 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
     {
         var fontSet = new Dictionary<string, (FontFamilyValues Family, FontPitchValues Pitch)>(StringComparer.OrdinalIgnoreCase)
         {
+            ["Segoe UI"] = (FontFamilyValues.Swiss, FontPitchValues.Variable),
             ["Tahoma"] = (FontFamilyValues.Swiss, FontPitchValues.Variable),
             ["Calibri"] = (FontFamilyValues.Swiss, FontPitchValues.Variable),
             ["Arial"] = (FontFamilyValues.Swiss, FontPitchValues.Variable),
@@ -3822,6 +4178,12 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                     ? $"========== صفحة {pData.PageNumber} =========="
                     : $"========== Page {pData.PageNumber} ==========");
                 sb.AppendLine();
+            }
+
+            if (pData.AiPage != null)
+            {
+                EmitAiStructuredPageToTxt(sb, pData.AiPage, ref exportedParagraphs, ref exportedTables);
+                continue;
             }
 
             if (pData.IsScannedImageFallback)
@@ -4019,7 +4381,11 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
                 sb.AppendLine("</header>");
             }
 
-            if (pData.IsScannedImageFallback)
+            if (pData.AiPage != null)
+            {
+                EmitAiStructuredPageToHtml(sb, pData.AiPage, options, ref exportedParagraphs, ref exportedTables);
+            }
+            else if (pData.IsScannedImageFallback)
             {
                 byte[]? pageImgBytes = null;
                 if (fallbackMap.TryGetValue(pData.PageNumber, out var fb))
@@ -4321,5 +4687,477 @@ public sealed class LocalPdfToWordConverter : IPdfToWordConverter
             }
         }
         return arabicChars > 0 && arabicChars >= latinChars * 0.35;
+    }
+
+    // =========================================================================
+    // Advanced AI Vision Mode Reconstruction (Structured JSON -> Word/HTML/TXT)
+    // =========================================================================
+
+    private static void EmitAiStructuredPageToWord(
+        Body body,
+        AiStructuredPage aiPage,
+        PdfToWordOptions options,
+        double contentWidthPt,
+        ref int exportedParagraphs,
+        ref int exportedTables)
+    {
+        bool pageRtl = options.DirectionMode switch
+        {
+            PdfToWordDirectionMode.Rtl => true,
+            PdfToWordDirectionMode.Ltr => false,
+            _ => string.Equals(aiPage.Direction, "rtl", StringComparison.OrdinalIgnoreCase)
+        };
+
+        foreach (var el in aiPage.Elements)
+        {
+            if (el == null) continue;
+
+            switch (el.Type)
+            {
+                case "table":
+                {
+                    var tbl = BuildAiOpenXmlTable(el, pageRtl, contentWidthPt);
+                    if (tbl != null)
+                    {
+                        body.AppendChild(tbl);
+                        exportedTables++;
+                    }
+                    break;
+                }
+
+                case "list":
+                {
+                    if (el.Items == null) break;
+                    for (int i = 0; i < el.Items.Count; i++)
+                    {
+                        string itemText = el.Items[i]?.Trim() ?? string.Empty;
+                        if (string.IsNullOrEmpty(itemText)) continue;
+                        bool itemRtl = pageRtl || ArabicPdfTextNormalizer.ContainsArabic(itemText);
+                        string prefix = el.Ordered ? $"{i + 1}. " : "• ";
+                        body.AppendChild(BuildAiWordParagraph(
+                            prefix + itemText,
+                            styleId: null,
+                            fontSizePt: 11.5,
+                            bold: el.Bold,
+                            align: el.Align,
+                            fillHex: el.FillHex,
+                            textHex: el.TextHex,
+                            isRtl: itemRtl,
+                            indentStartTwips: 320));
+                        exportedParagraphs++;
+                    }
+                    break;
+                }
+
+                case "banner":
+                {
+                    if (string.IsNullOrWhiteSpace(el.Text)) break;
+                    bool isRtl = pageRtl || ArabicPdfTextNormalizer.ContainsArabic(el.Text);
+                    string fill = string.IsNullOrWhiteSpace(el.FillHex) ? "475569" : el.FillHex;
+                    string txtColor = string.IsNullOrWhiteSpace(el.TextHex)
+                        ? (IsDarkColorHex(fill) ? "FFFFFF" : "0F172A")
+                        : el.TextHex;
+
+                    body.AppendChild(BuildAiWordParagraph(
+                        el.Text.Trim(),
+                        styleId: null,
+                        fontSizePt: 12.5,
+                        bold: true,
+                        align: el.Align,
+                        fillHex: fill,
+                        textHex: txtColor,
+                        isRtl: isRtl,
+                        spaceBeforeTwips: 180,
+                        spaceAfterTwips: 80));
+                    exportedParagraphs++;
+                    break;
+                }
+
+                case "heading":
+                {
+                    if (string.IsNullOrWhiteSpace(el.Text)) break;
+                    bool isRtl = pageRtl || ArabicPdfTextNormalizer.ContainsArabic(el.Text);
+                    string styleId = el.Level switch
+                    {
+                        <= 1 => "Heading1",
+                        2 => "Heading2",
+                        _ => "Heading3"
+                    };
+                    double sz = el.Level switch
+                    {
+                        <= 1 => 18.0,
+                        2 => 14.5,
+                        _ => 12.5
+                    };
+                    body.AppendChild(BuildAiWordParagraph(
+                        el.Text.Trim(),
+                        styleId: styleId,
+                        fontSizePt: sz,
+                        bold: true,
+                        align: el.Align,
+                        fillHex: el.FillHex,
+                        textHex: el.TextHex,
+                        isRtl: isRtl,
+                        spaceBeforeTwips: 200,
+                        spaceAfterTwips: 100));
+                    exportedParagraphs++;
+                    break;
+                }
+
+                default: // paragraph
+                {
+                    if (string.IsNullOrWhiteSpace(el.Text)) break;
+                    bool isRtl = pageRtl || ArabicPdfTextNormalizer.ContainsArabic(el.Text);
+                    body.AppendChild(BuildAiWordParagraph(
+                        el.Text.Trim(),
+                        styleId: null,
+                        fontSizePt: 11.5,
+                        bold: el.Bold,
+                        align: el.Align,
+                        fillHex: el.FillHex,
+                        textHex: el.TextHex,
+                        isRtl: isRtl));
+                    exportedParagraphs++;
+                    break;
+                }
+            }
+        }
+    }
+
+    private static Paragraph BuildAiWordParagraph(
+        string text,
+        string? styleId,
+        double fontSizePt,
+        bool bold,
+        string align,
+        string? fillHex,
+        string? textHex,
+        bool isRtl,
+        int spaceBeforeTwips = 60,
+        int spaceAfterTwips = 80,
+        int indentStartTwips = 0)
+    {
+        var pPr = new ParagraphProperties();
+        if (!string.IsNullOrEmpty(styleId))
+            pPr.AppendChild(new ParagraphStyleId { Val = styleId });
+        if (isRtl)
+            pPr.AppendChild(new BiDi());
+
+        var jc = align switch
+        {
+            "center" => JustificationValues.Center,
+            "end" or "left" when isRtl => JustificationValues.End,
+            "right" when !isRtl => JustificationValues.End,
+            "both" or "justify" => JustificationValues.Both,
+            _ => JustificationValues.Start
+        };
+        pPr.AppendChild(new Justification { Val = jc });
+
+        pPr.AppendChild(new SpacingBetweenLines
+        {
+            Before = spaceBeforeTwips.ToString(CultureInfo.InvariantCulture),
+            After = spaceAfterTwips.ToString(CultureInfo.InvariantCulture),
+            Line = "276",
+            LineRule = LineSpacingRuleValues.Auto
+        });
+
+        if (indentStartTwips > 0)
+        {
+            pPr.AppendChild(new Indentation { Start = indentStartTwips.ToString(CultureInfo.InvariantCulture) });
+        }
+
+        bool hasDarkBg = false;
+        if (!string.IsNullOrEmpty(fillHex))
+        {
+            hasDarkBg = IsDarkColorHex(fillHex);
+            pPr.AppendChild(new DocumentFormat.OpenXml.Wordprocessing.Shading
+            {
+                Val = ShadingPatternValues.Clear,
+                Color = "auto",
+                Fill = fillHex
+            });
+        }
+
+        var runStyle = new ArabicPdfTextNormalizer.ReconstructedTextRun
+        {
+            Text = text,
+            FontSize = fontSizePt,
+            FontName = isRtl ? "Segoe UI" : "Calibri",
+            IsBold = bold,
+            IsItalic = false,
+            ColorHex = string.IsNullOrEmpty(textHex) ? "000000" : textHex,
+            IsRtl = isRtl
+        };
+
+        var para = new Paragraph(pPr);
+        para.AppendChild(BuildOpenXmlRun(text, runStyle, isRtl, hasDarkBackground: hasDarkBg));
+        return para;
+    }
+
+    private static Table? BuildAiOpenXmlTable(AiDocumentElement el, bool pageRtl, double contentWidthPt)
+    {
+        if (el.Rows == null || el.Rows.Count == 0)
+            return null;
+
+        bool isRtlTable = string.IsNullOrWhiteSpace(el.Direction)
+            ? pageRtl
+            : string.Equals(el.Direction, "rtl", StringComparison.OrdinalIgnoreCase);
+
+        int maxCols = 1;
+        foreach (var row in el.Rows)
+        {
+            if (row == null) continue;
+            int spanSum = row.Sum(c => Math.Max(1, c?.ColSpan ?? 1));
+            if (spanSum > maxCols) maxCols = spanSum;
+        }
+
+        int totalTwips = Math.Max(2400, (int)Math.Round(contentWidthPt * TwipsPerPoint));
+        int baseColTwips = Math.Max(360, totalTwips / maxCols);
+
+        var tbl = new Table();
+        var tblPr = new TableProperties(
+            new TableStyle { Val = "TableGrid" },
+            new TableWidth { Width = totalTwips.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa });
+
+        if (isRtlTable)
+            tblPr.AppendChild(new BiDiVisual());
+
+        var bVal = el.Bordered ? BorderValues.Single : BorderValues.None;
+        tblPr.AppendChild(new TableBorders(
+            new TopBorder { Val = bVal, Size = 4, Space = 0, Color = "CBD5E1" },
+            new BottomBorder { Val = bVal, Size = 4, Space = 0, Color = "CBD5E1" },
+            new LeftBorder { Val = bVal, Size = 4, Space = 0, Color = "CBD5E1" },
+            new RightBorder { Val = bVal, Size = 4, Space = 0, Color = "CBD5E1" },
+            new InsideHorizontalBorder { Val = bVal, Size = 4, Space = 0, Color = "CBD5E1" },
+            new InsideVerticalBorder { Val = bVal, Size = 4, Space = 0, Color = "CBD5E1" }));
+        tbl.AppendChild(tblPr);
+
+        var grid = new TableGrid();
+        for (int c = 0; c < maxCols; c++)
+            grid.AppendChild(new GridColumn { Width = baseColTwips.ToString(CultureInfo.InvariantCulture) });
+        tbl.AppendChild(grid);
+
+        // Track remaining vertical rowSpan slots per grid column for proper OpenXML VerticalMerge Continue cells
+        var remainingRowSpan = new int[maxCols];
+
+        for (int rIdx = 0; rIdx < el.Rows.Count; rIdx++)
+        {
+            var srcRow = el.Rows[rIdx] ?? new List<AiTableCell>();
+            var tr = new TableRow();
+            if (rIdx == 0 && el.Rows.Count > 1)
+                tr.AppendChild(new TableRowProperties(new TableHeader()));
+
+            int colCursor = 0;
+            int cellIdx = 0;
+
+            while (colCursor < maxCols)
+            {
+                if (remainingRowSpan[colCursor] > 0)
+                {
+                    remainingRowSpan[colCursor]--;
+                    var contPr = new TableCellProperties(
+                        new TableCellWidth { Width = baseColTwips.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa },
+                        new VerticalMerge { Val = MergedCellValues.Continue });
+                    var emptyP = new ParagraphProperties(new SpacingBetweenLines { Before = "0", After = "0" });
+                    if (isRtlTable) emptyP.AppendChild(new BiDi());
+                    tr.AppendChild(new TableCell(contPr, new Paragraph(emptyP)));
+                    colCursor++;
+                    continue;
+                }
+
+                AiTableCell cell = cellIdx < srcRow.Count && srcRow[cellIdx] != null
+                    ? srcRow[cellIdx]
+                    : new AiTableCell();
+                cellIdx++;
+
+                int colSpan = Math.Clamp(cell.ColSpan, 1, maxCols - colCursor);
+                int rowSpan = Math.Max(1, cell.RowSpan);
+                if (rowSpan > 1)
+                {
+                    for (int s = 0; s < colSpan; s++)
+                        remainingRowSpan[colCursor + s] = rowSpan - 1;
+                }
+
+                int cellTwips = baseColTwips * colSpan;
+                var tcPr = new TableCellProperties(
+                    new TableCellWidth { Width = cellTwips.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa },
+                    new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center },
+                    new TableCellMargin(
+                        new TopMargin { Width = "70", Type = TableWidthUnitValues.Dxa },
+                        new BottomMargin { Width = "70", Type = TableWidthUnitValues.Dxa },
+                        new LeftMargin { Width = "100", Type = TableWidthUnitValues.Dxa },
+                        new RightMargin { Width = "100", Type = TableWidthUnitValues.Dxa }));
+
+                if (colSpan > 1)
+                    tcPr.AppendChild(new GridSpan { Val = colSpan });
+                if (rowSpan > 1)
+                    tcPr.AppendChild(new VerticalMerge { Val = MergedCellValues.Restart });
+
+                bool cellDark = false;
+                if (!string.IsNullOrEmpty(cell.FillHex))
+                {
+                    cellDark = IsDarkColorHex(cell.FillHex);
+                    tcPr.AppendChild(new DocumentFormat.OpenXml.Wordprocessing.Shading
+                    {
+                        Val = ShadingPatternValues.Clear,
+                        Color = "auto",
+                        Fill = cell.FillHex
+                    });
+                }
+
+                bool cellRtl = isRtlTable || ArabicPdfTextNormalizer.ContainsArabic(cell.Text);
+                var p = BuildAiWordParagraph(
+                    cell.Text,
+                    styleId: null,
+                    fontSizePt: 11.0,
+                    bold: cell.Bold,
+                    align: cell.Align,
+                    fillHex: null,
+                    textHex: string.IsNullOrEmpty(cell.TextHex) && cellDark ? "FFFFFF" : cell.TextHex,
+                    isRtl: cellRtl,
+                    spaceBeforeTwips: 20,
+                    spaceAfterTwips: 20);
+
+                // Ensure dark cell text contrast is preserved inside BuildOpenXmlRun
+                if (cellDark && string.IsNullOrEmpty(cell.TextHex))
+                {
+                    foreach (var rPr in p.Descendants<RunProperties>())
+                    {
+                        rPr.RemoveAllChildren<Color>();
+                        rPr.AppendChild(new Color { Val = "FFFFFF" });
+                    }
+                }
+
+                tr.AppendChild(new TableCell(tcPr, p));
+                colCursor += colSpan;
+            }
+
+            tbl.AppendChild(tr);
+        }
+
+        return tbl;
+    }
+
+    private static void EmitAiStructuredPageToTxt(
+        StringBuilder sb,
+        AiStructuredPage aiPage,
+        ref int exportedParagraphs,
+        ref int exportedTables)
+    {
+        foreach (var el in aiPage.Elements)
+        {
+            if (el == null) continue;
+            if (el.Type == "table")
+            {
+                foreach (var row in el.Rows)
+                {
+                    if (row == null) continue;
+                    sb.AppendLine(string.Join("\t", row.Select(c => (c?.Text ?? string.Empty).Replace('\n', ' '))));
+                }
+                sb.AppendLine();
+                exportedTables++;
+            }
+            else if (el.Type == "list")
+            {
+                for (int i = 0; i < el.Items.Count; i++)
+                {
+                    string prefix = el.Ordered ? $"{i + 1}. " : "• ";
+                    sb.AppendLine(prefix + el.Items[i]);
+                    exportedParagraphs++;
+                }
+                sb.AppendLine();
+            }
+            else if (!string.IsNullOrWhiteSpace(el.Text))
+            {
+                sb.AppendLine(el.Text.Trim());
+                sb.AppendLine();
+                exportedParagraphs++;
+            }
+        }
+    }
+
+    private static void EmitAiStructuredPageToHtml(
+        StringBuilder sb,
+        AiStructuredPage aiPage,
+        PdfToWordOptions options,
+        ref int exportedParagraphs,
+        ref int exportedTables)
+    {
+        bool pageRtl = options.DirectionMode switch
+        {
+            PdfToWordDirectionMode.Rtl => true,
+            PdfToWordDirectionMode.Ltr => false,
+            _ => string.Equals(aiPage.Direction, "rtl", StringComparison.OrdinalIgnoreCase)
+        };
+        string dirAttr = pageRtl ? "rtl" : "ltr";
+
+        foreach (var el in aiPage.Elements)
+        {
+            if (el == null) continue;
+
+            if (el.Type == "table" && el.Rows.Count > 0)
+            {
+                string tblDir = string.Equals(el.Direction, "ltr", StringComparison.OrdinalIgnoreCase) ? "ltr" : dirAttr;
+                string cls = el.Bordered ? "mnshor-table" : "mnshor-table borderless";
+                sb.AppendLine($"      <table class=\"{cls}\" dir=\"{tblDir}\">");
+                foreach (var row in el.Rows)
+                {
+                    sb.Append("        <tr>");
+                    foreach (var cell in row)
+                    {
+                        if (cell == null) continue;
+                        var style = new StringBuilder();
+                        if (!string.IsNullOrEmpty(cell.FillHex)) style.Append($"background:#{cell.FillHex};");
+                        if (!string.IsNullOrEmpty(cell.TextHex)) style.Append($"color:#{cell.TextHex};");
+                        else if (!string.IsNullOrEmpty(cell.FillHex) && IsDarkColorHex(cell.FillHex)) style.Append("color:#FFFFFF;");
+                        if (cell.Bold) style.Append("font-weight:700;");
+                        if (cell.Align == "center") style.Append("text-align:center;");
+                        string cs = cell.ColSpan > 1 ? $" colspan=\"{cell.ColSpan}\"" : string.Empty;
+                        string rs = cell.RowSpan > 1 ? $" rowspan=\"{cell.RowSpan}\"" : string.Empty;
+                        string st = style.Length > 0 ? $" style=\"{style}\"" : string.Empty;
+                        sb.Append($"<td{cs}{rs}{st}>{System.Net.WebUtility.HtmlEncode(cell.Text)}</td>");
+                    }
+                    sb.AppendLine("</tr>");
+                }
+                sb.AppendLine("      </table>");
+                exportedTables++;
+            }
+            else if (el.Type == "list" && el.Items.Count > 0)
+            {
+                string tag = el.Ordered ? "ol" : "ul";
+                sb.AppendLine($"      <{tag} dir=\"{dirAttr}\">");
+                foreach (var item in el.Items)
+                {
+                    sb.AppendLine($"        <li>{System.Net.WebUtility.HtmlEncode(item)}</li>");
+                    exportedParagraphs++;
+                }
+                sb.AppendLine($"      </{tag}>");
+            }
+            else if (el.Type == "banner" && !string.IsNullOrWhiteSpace(el.Text))
+            {
+                string fill = string.IsNullOrWhiteSpace(el.FillHex) ? "475569" : el.FillHex;
+                string color = string.IsNullOrWhiteSpace(el.TextHex) ? (IsDarkColorHex(fill) ? "FFFFFF" : "0F172A") : el.TextHex;
+                sb.AppendLine($"      <div dir=\"{dirAttr}\" style=\"background:#{fill};color:#{color};font-weight:700;padding:8px 14px;border-radius:4px;margin:14px 0 8px;\">{System.Net.WebUtility.HtmlEncode(el.Text)}</div>");
+                exportedParagraphs++;
+            }
+            else if (el.Type == "heading" && !string.IsNullOrWhiteSpace(el.Text))
+            {
+                string tag = el.Level switch { <= 1 => "h1", 2 => "h2", _ => "h3" };
+                string alignCss = el.Align == "center" ? "text-align:center;" : string.Empty;
+                sb.AppendLine($"      <{tag} dir=\"{dirAttr}\" style=\"font-weight:700;{alignCss}\">{System.Net.WebUtility.HtmlEncode(el.Text)}</{tag}>");
+                exportedParagraphs++;
+            }
+            else if (!string.IsNullOrWhiteSpace(el.Text))
+            {
+                var st = new StringBuilder();
+                if (el.Bold) st.Append("font-weight:700;");
+                if (el.Align == "center") st.Append("text-align:center;");
+                if (!string.IsNullOrEmpty(el.FillHex)) st.Append($"background:#{el.FillHex};padding:6px 10px;");
+                if (!string.IsNullOrEmpty(el.TextHex)) st.Append($"color:#{el.TextHex};");
+                string styleAttr = st.Length > 0 ? $" style=\"{st}\"" : string.Empty;
+                sb.AppendLine($"      <p dir=\"{dirAttr}\"{styleAttr}>{System.Net.WebUtility.HtmlEncode(el.Text)}</p>");
+                exportedParagraphs++;
+            }
+        }
     }
 }
