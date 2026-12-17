@@ -529,6 +529,7 @@ window.mnshor._ensurePdfJsReady = async function () {
     if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = '_content/Mnshor.UI/js/pdf.worker.min.mjs';
     }
+    return true;
 };
 
 window.mnshor.openPdfForPptx = async function (byteArray) {
@@ -663,6 +664,8 @@ window.mnshor.renderSinglePdfPageToImage = async function (pageNum, scale, mimeT
         pageNumber: pageNum,
         widthPx: canvas.width,
         heightPx: canvas.height,
+        widthPoints: viewport.width / renderScale,
+        heightPoints: viewport.height / renderScale,
         imageBase64: base64
     };
 };
@@ -1104,3 +1107,393 @@ window.mnshor.renderBlurredPdfPageBytes = async function (pageNum, regions) {
     const buf = await blob.arrayBuffer();
     return new Uint8Array(buf);
 };
+
+// =========================================================================
+// 100% Self-Hosted Local OCR Pipeline (Tesseract.js v7 LSTM WASM + Arabic/English)
+// Zero external CDN calls. Lazy-loaded only when OCR is invoked.
+// =========================================================================
+
+window.mnshor._ocrPdfTask = null;
+window.mnshor._ocrPdfDoc = null;
+window.mnshor._ocrWorker = null;
+window.mnshor._ocrWorkerLang = null;
+window.mnshor._ocrActiveDotNetRef = null;
+window.mnshor._ocrActivePageNum = 0;
+window.mnshor._tesseractScriptPromise = null;
+
+window.mnshor._supportsWasmSimd = function () {
+    try {
+        return typeof WebAssembly === 'object' && WebAssembly.validate(new Uint8Array([
+            0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3,
+            2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11
+        ]));
+    } catch {
+        return false;
+    }
+};
+
+window.mnshor._ensureTesseractReady = function () {
+    if (window.Tesseract) {
+        return Promise.resolve();
+    }
+    if (window.mnshor._tesseractScriptPromise) {
+        return window.mnshor._tesseractScriptPromise;
+    }
+
+    window.mnshor._tesseractScriptPromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = new URL('ocr/tesseract.min.js', document.baseURI).href;
+        script.async = true;
+        script.onload = () => resolve();
+        script.onerror = () => {
+            window.mnshor._tesseractScriptPromise = null;
+            reject(new Error('Failed to load local OCR engine (ocr/tesseract.min.js).'));
+        };
+        document.head.appendChild(script);
+    });
+
+    return window.mnshor._tesseractScriptPromise;
+};
+
+window.mnshor._getOrCreateOcrWorker = async function (langCode) {
+    await window.mnshor._ensureTesseractReady();
+
+    const normalizedLang = (langCode && typeof langCode === 'string') ? langCode.trim() : 'ara+eng';
+
+    if (window.mnshor._ocrWorker) {
+        if (window.mnshor._ocrWorkerLang !== normalizedLang) {
+            await window.mnshor._ocrWorker.reinitialize(normalizedLang);
+            await window.mnshor._ocrWorker.setParameters({
+                tessedit_pageseg_mode: '3',
+                preserve_interword_spaces: '1'
+            });
+            window.mnshor._ocrWorkerLang = normalizedLang;
+        }
+        return window.mnshor._ocrWorker;
+    }
+
+    const hasSimd = window.mnshor._supportsWasmSimd();
+    const workerPath = new URL('ocr/worker.min.js', document.baseURI).href;
+    const coreFile = hasSimd
+        ? 'ocr/tesseract-core-simd-lstm.wasm.js'
+        : 'ocr/tesseract-core-lstm.wasm.js';
+    const corePath = new URL(coreFile, document.baseURI).href;
+    const langPath = new URL('ocr/', document.baseURI).href.replace(/\/$/, '');
+
+    const worker = await window.Tesseract.createWorker(normalizedLang, 1, {
+        workerPath: workerPath,
+        corePath: corePath,
+        langPath: langPath,
+        workerBlobURL: false,
+        gzip: true,
+        logger: (m) => {
+            const ref = window.mnshor._ocrActiveDotNetRef;
+            if (ref && m && typeof m.progress === 'number') {
+                const pct = Math.round(Math.max(0, Math.min(1, m.progress)) * 100);
+                ref.invokeMethodAsync('OnOcrWorkerProgress', window.mnshor._ocrActivePageNum || 0, m.status || '', pct).catch(() => { });
+            }
+        }
+    });
+
+    await worker.setParameters({
+        tessedit_pageseg_mode: '3',
+        preserve_interword_spaces: '1'
+    });
+
+    window.mnshor._ocrWorker = worker;
+    window.mnshor._ocrWorkerLang = normalizedLang;
+    return worker;
+};
+
+window.mnshor._enhanceCanvasForOcr = function (ctx, width, height) {
+    const imgData = ctx.getImageData(0, 0, width, height);
+    const data = imgData.data;
+    const pixelCount = width * height;
+    if (pixelCount === 0) return;
+
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < data.length; i += 4) {
+        const lum = (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8;
+        data[i] = lum;
+        hist[lum]++;
+    }
+
+    // Find 1st percentile (ink dark floor) and 86th percentile (paper background level)
+    const lowTarget = Math.floor(pixelCount * 0.01);
+    const medTarget = Math.floor(pixelCount * 0.50);
+    const highTarget = Math.floor(pixelCount * 0.86);
+
+    let acc = 0;
+    let pLow = 0, pMed = 200, pHigh = 245;
+    let foundLow = false, foundMed = false, foundHigh = false;
+
+    for (let v = 0; v < 256; v++) {
+        acc += hist[v];
+        if (!foundLow && acc >= lowTarget) { pLow = v; foundLow = true; }
+        if (!foundMed && acc >= medTarget) { pMed = v; foundMed = true; }
+        if (!foundHigh && acc >= highTarget) { pHigh = v; foundHigh = true; break; }
+    }
+
+    // Build lookup table: soft contrast stretch for normal light-background scans (preserves Arabic dot anti-aliasing!)
+    const lut = new Uint8Array(256);
+    if (pMed >= 120 && pHigh - pLow >= 25) {
+        const span = Math.max(25, pHigh - pLow);
+        for (let v = 0; v < 256; v++) {
+            if (v <= pLow) {
+                lut[v] = 0;
+            } else if (v >= pHigh) {
+                lut[v] = 255;
+            } else {
+                const norm = (v - pLow) / span;
+                lut[v] = Math.min(255, Math.max(0, Math.round(Math.pow(norm, 0.92) * 255)));
+            }
+        }
+    } else {
+        for (let v = 0; v < 256; v++) lut[v] = v;
+    }
+
+    for (let i = 0; i < data.length; i += 4) {
+        const g = lut[data[i]];
+        data[i] = g;
+        data[i + 1] = g;
+        data[i + 2] = g;
+        data[i + 3] = 255;
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+};
+
+window.mnshor._parseOcrTsv = function (tsvText, ptPerPxX, ptPerPxY) {
+    const linesMap = new Map();
+    if (!tsvText || typeof tsvText !== 'string') {
+        return [];
+    }
+
+    const rows = tsvText.split('\n');
+    for (let i = 1; i < rows.length; i++) {
+        const row = rows[i];
+        if (!row) continue;
+
+        const cols = row.split('\t');
+        if (cols.length < 12) continue;
+
+        const level = parseInt(cols[0], 10);
+        if (level !== 5) continue; // Level 5 = Word
+
+        const text = cols.slice(11).join('\t').trim();
+        if (!text) continue;
+
+        const conf = parseFloat(cols[10]);
+        const pxW = parseInt(cols[8], 10);
+        const pxH = parseInt(cols[9], 10);
+        if (isNaN(conf) || conf < 16 || pxW < 2 || pxH < 3) continue;
+
+        // Filter low-confidence single-character border artifacts (e.g. scanner edge '|' or '~')
+        if (text.length === 1 && conf < 46 && /^[\|\~\_\`\^\\\/]$/.test(text)) {
+            continue;
+        }
+
+        const blockNum = parseInt(cols[2], 10) || 0;
+        const parNum = parseInt(cols[3], 10) || 0;
+        const lineNum = parseInt(cols[4], 10) || 0;
+        const pxLeft = parseInt(cols[6], 10) || 0;
+        const pxTop = parseInt(cols[7], 10) || 0;
+
+        const leftPt = pxLeft * ptPerPxX;
+        const topPt = pxTop * ptPerPxY;
+        const rightPt = (pxLeft + pxW) * ptPerPxX;
+        const bottomPt = (pxTop + pxH) * ptPerPxY;
+        const heightPt = Math.max(4.0, bottomPt - topPt);
+
+        const key = `${blockNum}_${parNum}_${lineNum}`;
+        let entry = linesMap.get(key);
+        if (!entry) {
+            entry = {
+                blockNum: blockNum,
+                parNum: parNum,
+                lineNum: lineNum,
+                leftPt: leftPt,
+                topPt: topPt,
+                rightPt: rightPt,
+                bottomPt: bottomPt,
+                confSum: 0,
+                heights: [],
+                words: []
+            };
+            linesMap.set(key, entry);
+        } else {
+            if (leftPt < entry.leftPt) entry.leftPt = leftPt;
+            if (topPt < entry.topPt) entry.topPt = topPt;
+            if (rightPt > entry.rightPt) entry.rightPt = rightPt;
+            if (bottomPt > entry.bottomPt) entry.bottomPt = bottomPt;
+        }
+
+        entry.confSum += conf;
+        entry.heights.push(heightPt);
+        entry.words.push({
+            text: text,
+            leftPt: leftPt,
+            topPt: topPt,
+            rightPt: rightPt,
+            bottomPt: bottomPt,
+            confidence: conf
+        });
+    }
+
+    const resultLines = [];
+    for (const entry of linesMap.values()) {
+        if (entry.words.length === 0) continue;
+
+        entry.heights.sort((a, b) => a - b);
+        const medianHeightPt = entry.heights[Math.floor(entry.heights.length / 2)];
+        const estFontSize = Math.max(7.5, Math.min(40.0, Math.round(medianHeightPt * 0.84 * 2.0) / 2.0));
+
+        resultLines.push({
+            blockNum: entry.blockNum,
+            parNum: entry.parNum,
+            lineNum: entry.lineNum,
+            leftPt: entry.leftPt,
+            topPt: entry.topPt,
+            rightPt: entry.rightPt,
+            bottomPt: entry.bottomPt,
+            fontSizePt: estFontSize,
+            confidence: entry.confSum / entry.words.length,
+            words: entry.words
+        });
+    }
+
+    return resultLines;
+};
+
+window.mnshor.openPdfForOcr = async function (byteArray) {
+    await window.mnshor.closePdfForOcr();
+    const ok = await window.mnshor._ensurePdfJsReady();
+    if (!ok) throw new Error('PDF.js engine is not initialized.');
+
+    const loadingTask = window.pdfjsLib.getDocument({
+        data: byteArray instanceof Uint8Array ? byteArray.slice(0) : new Uint8Array(byteArray),
+        wasmUrl: window.mnshor.pdfWasmUrl || '_content/Mnshor.UI/js/pdfjs/wasm/'
+    });
+    window.mnshor._ocrPdfTask = loadingTask;
+    window.mnshor._ocrPdfDoc = await loadingTask.promise;
+    return window.mnshor._ocrPdfDoc.numPages;
+};
+
+window.mnshor.ocrSinglePdfPage = async function (pageNum, langCode, dotNetRef) {
+    if (!window.mnshor._ocrPdfDoc) {
+        throw new Error('PDF document is not open for OCR.');
+    }
+
+    window.mnshor._ocrActiveDotNetRef = dotNetRef || null;
+    window.mnshor._ocrActivePageNum = pageNum;
+
+    try {
+        const page = await window.mnshor._ocrPdfDoc.getPage(pageNum);
+        const baseViewport = page.getViewport({ scale: 1.0 });
+
+        // Target ~210-240 DPI while capping max side to 2500px for mobile RAM safety
+        const maxDim = Math.max(baseViewport.width, baseViewport.height, 1);
+        const scale = Math.max(1.8, Math.min(3.0, 2500.0 / maxDim));
+        const viewport = page.getViewport({ scale });
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(viewport.width));
+        canvas.height = Math.max(1, Math.round(viewport.height));
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+
+        // Primary Engine: PaddleOCR v5 ONNX (WebGPU + WASM SIMD) with Auto-Orientation (0/90/180/270)
+        if (window.mnshor.paddleOcr && typeof window.mnshor.paddleOcr.recognizeCanvas === 'function') {
+            try {
+                const paddleResult = await window.mnshor.paddleOcr.recognizeCanvas(
+                    canvas,
+                    baseViewport.width,
+                    baseViewport.height,
+                    langCode,
+                    pageNum,
+                    dotNetRef);
+
+                if (paddleResult && Array.isArray(paddleResult.lines) && paddleResult.lines.length > 0) {
+                    canvas.width = 0;
+                    canvas.height = 0;
+                    return paddleResult;
+                }
+            } catch (paddleErr) {
+                console.warn('[Mnshor OCR] PaddleOCR v5 fallback to Tesseract:', paddleErr);
+            }
+        }
+
+        // Automatic Fallback Engine: Tesseract.js v7 LSTM WASM
+        window.mnshor._enhanceCanvasForOcr(ctx, canvas.width, canvas.height);
+
+        const worker = await window.mnshor._getOrCreateOcrWorker(langCode);
+        const { data } = await worker.recognize(canvas, {}, { text: true, tsv: true });
+
+        const ptPerPxX = baseViewport.width / canvas.width;
+        const ptPerPxY = baseViewport.height / canvas.height;
+        const lines = window.mnshor._parseOcrTsv(data ? data.tsv : '', ptPerPxX, ptPerPxY);
+
+        canvas.width = 0;
+        canvas.height = 0;
+
+        return {
+            pageNumber: pageNum,
+            pageWidthPt: baseViewport.width,
+            pageHeightPt: baseViewport.height,
+            meanConfidence: (data && typeof data.confidence === 'number') ? data.confidence : 0,
+            lines: lines
+        };
+    } finally {
+        window.mnshor._ocrActiveDotNetRef = null;
+        window.mnshor._ocrActivePageNum = 0;
+    }
+};
+
+window.mnshor.closePdfForOcr = async function () {
+    const task = window.mnshor._ocrPdfTask;
+    window.mnshor._ocrPdfTask = null;
+    window.mnshor._ocrPdfDoc = null;
+    if (task && typeof task.destroy === 'function') {
+        try { await task.destroy(); } catch { }
+    }
+};
+
+// =========================================================================
+// Secure Local AI Vision Config Storage (Session-Only default or Device-Local)
+// =========================================================================
+
+window.mnshor._aiCfgKey = 'mnshor_ai_vision_cfg_v1';
+
+window.mnshor.loadAiVisionConfig = function () {
+    try {
+        return sessionStorage.getItem(window.mnshor._aiCfgKey)
+            || localStorage.getItem(window.mnshor._aiCfgKey)
+            || '';
+    } catch {
+        return '';
+    }
+};
+
+window.mnshor.saveAiVisionConfig = function (jsonStr, persistLocal) {
+    try {
+        if (persistLocal) {
+            localStorage.setItem(window.mnshor._aiCfgKey, jsonStr || '');
+            sessionStorage.removeItem(window.mnshor._aiCfgKey);
+        } else {
+            sessionStorage.setItem(window.mnshor._aiCfgKey, jsonStr || '');
+            localStorage.removeItem(window.mnshor._aiCfgKey);
+        }
+    } catch { }
+};
+
+window.mnshor.clearAiVisionConfig = function () {
+    try {
+        sessionStorage.removeItem(window.mnshor._aiCfgKey);
+        localStorage.removeItem(window.mnshor._aiCfgKey);
+    } catch { }
+};
+
+
