@@ -39,6 +39,8 @@ public sealed class WasmLazyModuleLoader : ILazyModuleLoader
 
             case "pdf-to-word":
             case "pdf-to-docx":
+            case "pdf-to-html":
+            case "pdf-to-txt":
                 if (!_openXmlLoaded)
                 {
                     assembliesToLoad.Add("DocumentFormat.OpenXml.Framework.wasm");
