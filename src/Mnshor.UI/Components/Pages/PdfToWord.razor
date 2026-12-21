@@ -1,13 +1,16 @@
 @page "/pdf-to-word"
 @page "/pdf-to-docx"
+@page "/pdf-to-html"
+@page "/pdf-to-txt"
 @inject LocalizationState Loc
+@inject NavigationManager Nav
 @inject IPdfToWordConverter PdfToWordConverter
 @inject IAiVisionClient AiVisionClient
 @inject IPdfEngine PdfEngine
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
-<PageTitle>@Loc["PdfToWordTitle"] - @Loc["AppName"]</PageTitle>
+<PageTitle>@GetPageTitle() - @Loc["AppName"]</PageTitle>
 
 <a href="./" class="back-link">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
@@ -20,8 +23,8 @@
 <div class="panel-card">
     <div class="panel-header">
         <div>
-            <h1 class="panel-title">@Loc["PdfToWordTitle"]</h1>
-            <p class="panel-desc">@Loc["PdfToWordDesc"]</p>
+            <h1 class="panel-title">@GetPageTitle()</h1>
+            <p class="panel-desc">@GetPageDesc()</p>
         </div>
     </div>
 
@@ -40,7 +43,7 @@
     {
         <label class="smart-dropzone" style="@(isInspectingFile || uploadState.IsUploading ? "display: none;" : "")">
             <InputFile class="dropzone-input-overlay" OnChange="OnFileSelectedAsync" accept=".pdf" />
-            <div class="dropzone-icon" style="color: #1D4ED8; background: #EFF6FF;">
+            <div class="dropzone-icon" style="color: @GetAccentColor(); background: @GetAccentBg();">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                     <polyline points="14 2 14 8 20 8"></polyline>
@@ -50,7 +53,7 @@
                 </svg>
             </div>
             <div class="dropzone-text">@Loc["SelectPdfForWordPrompt"]</div>
-            <div class="dropzone-subtext">PDF → Word (.docx) · HTML (.html) · Text (.txt) · Local Engine + Offline Arabic/English OCR (Max 500 MB)</div>
+            <div class="dropzone-subtext">@GetDropzoneSubtext()</div>
         </label>
     }
     else
@@ -183,69 +186,29 @@
                 </div>
 
                 <div class="watermark-sidebar-body">
-                    <!-- Output Format Selector (DOCX / HTML / TXT) -->
-                    <div class="wm-section">
-                        <label class="wm-label">@Loc["PdfWordOutputFormatLabel"]</label>
-                        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem;">
-                            <button type="button"
-                                    class="layer-card @(options.OutputFormat == PdfToWordOutputFormat.Docx ? "active" : "")"
-                                    style="font-size: 0.76rem; padding: 0.5rem 0.25rem; font-weight: 700;"
-                                    @onclick="() => options.OutputFormat = PdfToWordOutputFormat.Docx">
-                                @Loc["PdfWordFormatDocx"]
-                            </button>
-                            <button type="button"
-                                    class="layer-card @(options.OutputFormat == PdfToWordOutputFormat.Html ? "active" : "")"
-                                    style="font-size: 0.76rem; padding: 0.5rem 0.25rem; font-weight: 700;"
-                                    @onclick="() => options.OutputFormat = PdfToWordOutputFormat.Html">
-                                @Loc["PdfWordFormatHtml"]
-                            </button>
-                            <button type="button"
-                                    class="layer-card @(options.OutputFormat == PdfToWordOutputFormat.Txt ? "active" : "")"
-                                    style="font-size: 0.76rem; padding: 0.5rem 0.25rem; font-weight: 700;"
-                                    @onclick="() => options.OutputFormat = PdfToWordOutputFormat.Txt">
-                                @Loc["PdfWordFormatTxt"]
-                            </button>
-                        </div>
-                    </div>
-
                     <!-- Conversion Mode Selector (1: Flowing, 2: Exact Frames, 3: Advanced AI Vision) -->
                     <div class="wm-section" style="gap: 0.55rem;">
                         <label class="wm-label">@Loc["PdfWordModeLabel"]</label>
 
-                        @if (options.OutputFormat == PdfToWordOutputFormat.Docx)
-                        {
-                            <label class="radio-card @(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.FlowingEditable ? "active" : "")"
-                                   style="cursor: pointer; padding: 0.75rem;"
-                                   @onclick="() => SelectLayoutModeAsync(PdfToWordLayoutMode.FlowingEditable)">
-                                <input type="radio" name="pdfWordLayoutMode" checked="@(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.FlowingEditable)" />
-                                <div>
-                                    <div style="font-weight: 700; font-size: 0.88rem;">@Loc["PdfWordModeFlowTitle"]</div>
-                                    <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.15rem;">@Loc["PdfWordModeFlowDesc"]</div>
-                                </div>
-                            </label>
+                        <label class="radio-card @(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.FlowingEditable ? "active" : "")"
+                               style="cursor: pointer; padding: 0.75rem;"
+                               @onclick="() => SelectLayoutModeAsync(PdfToWordLayoutMode.FlowingEditable)">
+                            <input type="radio" name="pdfWordLayoutMode" checked="@(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.FlowingEditable)" />
+                            <div>
+                                <div style="font-weight: 700; font-size: 0.88rem;">@Loc["PdfWordModeFlowTitle"]</div>
+                                <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.15rem;">@Loc["PdfWordModeFlowDesc"]</div>
+                            </div>
+                        </label>
 
-                            <label class="radio-card @(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.ExactFrames ? "active" : "")"
-                                   style="cursor: pointer; padding: 0.75rem;"
-                                   @onclick="() => SelectLayoutModeAsync(PdfToWordLayoutMode.ExactFrames)">
-                                <input type="radio" name="pdfWordLayoutMode" checked="@(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.ExactFrames)" />
-                                <div>
-                                    <div style="font-weight: 700; font-size: 0.88rem;">@Loc["PdfWordModeExactTitle"]</div>
-                                    <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.15rem;">@Loc["PdfWordModeExactDesc"]</div>
-                                </div>
-                            </label>
-                        }
-                        else
-                        {
-                            <label class="radio-card @(!aiConfig.Enabled ? "active" : "")"
-                                   style="cursor: pointer; padding: 0.75rem;"
-                                   @onclick="() => SelectLayoutModeAsync(PdfToWordLayoutMode.FlowingEditable)">
-                                <input type="radio" name="pdfWordLayoutMode" checked="@(!aiConfig.Enabled)" />
-                                <div>
-                                    <div style="font-weight: 700; font-size: 0.88rem;">@Loc["PdfWordModeFlowTitle"]</div>
-                                    <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.15rem;">@Loc["PdfWordModeFlowDesc"]</div>
-                                </div>
-                            </label>
-                        }
+                        <label class="radio-card @(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.ExactFrames ? "active" : "")"
+                               style="cursor: pointer; padding: 0.75rem;"
+                               @onclick="() => SelectLayoutModeAsync(PdfToWordLayoutMode.ExactFrames)">
+                            <input type="radio" name="pdfWordLayoutMode" checked="@(!aiConfig.Enabled && options.LayoutMode == PdfToWordLayoutMode.ExactFrames)" />
+                            <div>
+                                <div style="font-weight: 700; font-size: 0.88rem;">@Loc["PdfWordModeExactTitle"]</div>
+                                <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.15rem;">@Loc["PdfWordModeExactDesc"]</div>
+                            </div>
+                        </label>
 
                         <!-- 3rd Option: Advanced AI Vision Mode (Complex Files — Local LLM or Direct BYOK) -->
                         <label class="radio-card @(aiConfig.Enabled ? "active" : "")"
@@ -446,30 +409,24 @@
                         </div>
                     </div>
 
-                    <!-- Extraction Toggles -->
+                    <!-- Extraction Toggles (Same full settings across Word, HTML & TXT) -->
                     <div class="wm-section" style="gap: 0.55rem;">
                         <label class="wm-label">@Loc["PdfWordOptionsLabel"]</label>
 
-                        @if (options.OutputFormat != PdfToWordOutputFormat.Docx || options.LayoutMode == PdfToWordLayoutMode.FlowingEditable)
-                        {
-                            <label style="display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; cursor: pointer;">
-                                <input type="checkbox" @bind="options.DetectTables" style="width: 16px; height: 16px; accent-color: #1D4ED8;" />
-                                <span>@Loc["PdfWordDetectTables"]</span>
-                            </label>
+                        <label style="display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; cursor: pointer;">
+                            <input type="checkbox" @bind="options.DetectTables" style="width: 16px; height: 16px; accent-color: #1D4ED8;" />
+                            <span>@Loc["PdfWordDetectTables"]</span>
+                        </label>
 
-                            <label style="display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; cursor: pointer;">
-                                <input type="checkbox" @bind="options.DetectHeadersAndFooters" style="width: 16px; height: 16px; accent-color: #1D4ED8;" />
-                                <span>@Loc["PdfWordDetectHeadersFooters"]</span>
-                            </label>
-                        }
+                        <label style="display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; cursor: pointer;">
+                            <input type="checkbox" @bind="options.DetectHeadersAndFooters" style="width: 16px; height: 16px; accent-color: #1D4ED8;" />
+                            <span>@Loc["PdfWordDetectHeadersFooters"]</span>
+                        </label>
 
-                        @if (options.OutputFormat != PdfToWordOutputFormat.Txt)
-                        {
-                            <label style="display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; cursor: pointer;">
-                                <input type="checkbox" @bind="options.IncludeImages" style="width: 16px; height: 16px; accent-color: #1D4ED8;" />
-                                <span>@Loc["PdfWordIncludeImages"]</span>
-                            </label>
-                        }
+                        <label style="display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; cursor: pointer;">
+                            <input type="checkbox" @bind="options.IncludeImages" style="width: 16px; height: 16px; accent-color: #1D4ED8;" />
+                            <span>@Loc["PdfWordIncludeImages"]</span>
+                        </label>
 
                         <label style="display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; cursor: pointer;">
                             <input type="checkbox" @bind="options.PreservePageBreaks" style="width: 16px; height: 16px; accent-color: #1D4ED8;" />
@@ -578,6 +535,57 @@
     {
         Loc.OnChange += StateHasChanged;
     }
+
+    protected override void OnParametersSet()
+    {
+        options.OutputFormat = GetRouteOutputFormat();
+    }
+
+    private PdfToWordOutputFormat GetRouteOutputFormat()
+    {
+        var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant();
+        return path switch
+        {
+            "pdf-to-html" => PdfToWordOutputFormat.Html,
+            "pdf-to-txt" => PdfToWordOutputFormat.Txt,
+            _ => PdfToWordOutputFormat.Docx
+        };
+    }
+
+    private string GetPageTitle() => GetRouteOutputFormat() switch
+    {
+        PdfToWordOutputFormat.Html => Loc["PdfToHtmlTitle"],
+        PdfToWordOutputFormat.Txt => Loc["PdfToTxtTitle"],
+        _ => Loc["PdfToWordTitle"]
+    };
+
+    private string GetPageDesc() => GetRouteOutputFormat() switch
+    {
+        PdfToWordOutputFormat.Html => Loc["PdfToHtmlDesc"],
+        PdfToWordOutputFormat.Txt => Loc["PdfToTxtDesc"],
+        _ => Loc["PdfToWordDesc"]
+    };
+
+    private string GetAccentColor() => GetRouteOutputFormat() switch
+    {
+        PdfToWordOutputFormat.Html => "#EA580C",
+        PdfToWordOutputFormat.Txt => "#0F766E",
+        _ => "#1D4ED8"
+    };
+
+    private string GetAccentBg() => GetRouteOutputFormat() switch
+    {
+        PdfToWordOutputFormat.Html => "#FFF7ED",
+        PdfToWordOutputFormat.Txt => "#F0FDFA",
+        _ => "#EFF6FF"
+    };
+
+    private string GetDropzoneSubtext() => GetRouteOutputFormat() switch
+    {
+        PdfToWordOutputFormat.Html => "PDF → HTML (.html) · Local Engine + Offline Arabic/English OCR & AI Vision (Max 500 MB)",
+        PdfToWordOutputFormat.Txt => "PDF → Text (.txt) · Local Engine + Offline Arabic/English OCR & AI Vision (Max 500 MB)",
+        _ => "PDF → Word (.docx) · Local Engine + Offline Arabic/English OCR & AI Vision (Max 500 MB)"
+    };
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -692,6 +700,7 @@
 
             options = new PdfToWordOptions
             {
+                OutputFormat = GetRouteOutputFormat(),
                 SelectedPages = Enumerable.Range(1, inspectResult.PageCount).ToHashSet()
             };
 
