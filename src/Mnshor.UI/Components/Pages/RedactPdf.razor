@@ -1,0 +1,813 @@
+@page "/redact"
+@page "/redact-pdf"
+@page "/blur"
+@page "/blur-pdf"
+@using System.Globalization
+@inject LocalizationState Loc
+@inject IPdfEngine PdfEngine
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<PageTitle>@Loc["RedactPdfTitle"] - @Loc["AppName"]</PageTitle>
+
+<a href="./" class="back-link">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+    </svg>
+    <span>@Loc["BackToTools"]</span>
+</a>
+
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h1 class="panel-title">@Loc["RedactPdfTitle"]</h1>
+            <p class="panel-desc">@Loc["RedactPdfDesc"]</p>
+        </div>
+    </div>
+
+    <FileUploadProgress State="uploadState" />
+
+    @if (selectedFile == null)
+    {
+        <label class="smart-dropzone" style="@(uploadState.IsUploading ? "display: none;" : "")">
+            <InputFile class="dropzone-input-overlay" OnChange="OnFileSelected" accept=".pdf" />
+            <div class="dropzone-icon" style="color: #B91C1C; background: #FEF2F2;">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                    <line x1="9" y1="9" x2="15" y2="15"></line>
+                    <line x1="15" y1="9" x2="9" y2="15"></line>
+                </svg>
+            </div>
+            <div class="dropzone-text">@Loc["DragDropPrompt"]</div>
+            <div class="dropzone-subtext">@Loc["RedactDropzoneSubtext"]</div>
+        </label>
+    }
+    else
+    {
+        <div class="sign-workspace">
+            <!-- Left Main Stage: Document Header, Page Navigator & Interactive Redact Canvas -->
+            <div class="watermark-main-stage">
+                <div class="file-item" style="margin-bottom: 1rem;">
+                    <div class="file-info">
+                        <div class="file-icon" style="color: #B91C1C;">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                                <line x1="9" y1="9" x2="15" y2="15"></line>
+                                <line x1="15" y1="9" x2="9" y2="15"></line>
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="file-name">@selectedFile.FileName</div>
+                            <div class="file-meta-badges">
+                                <span class="file-badge">@selectedFile.FormattedSize</span>
+                                <span class="file-badge badge-accent">@selectedFile.PageCount @Loc["PagesCount"]</span>
+                                <span class="file-badge" style="background: #FEF2F2; color: #B91C1C; border-color: #FECACA;">
+                                    @Loc["RedactRegionsCount"] @regions.Count
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="button" class="btn-lang" @onclick="ResetFileAsync" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-surface);">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                        <span>@Loc["Remove"]</span>
+                    </button>
+                </div>
+
+                <!-- Page Switcher Bar -->
+                <div class="large-pdf-nav-bar">
+                    <div class="nav-bar-group">
+                        <button type="button" class="btn-tool-action" style="padding: 0.35rem 0.8rem;"
+                                disabled="@(activePageNum <= 1)" @onclick="PrevPageAsync">
+                            @Loc["PrevView"]
+                        </button>
+
+                        <span style="font-weight: 700; padding: 0 0.45rem; font-size: 0.92rem;">
+                            @Loc["Page"] @activePageNum @Loc["Of"] @selectedFile.PageCount
+                        </span>
+
+                        <button type="button" class="btn-tool-action" style="padding: 0.35rem 0.8rem;"
+                                disabled="@(activePageNum >= selectedFile.PageCount)" @onclick="NextPageAsync">
+                            @Loc["NextView"]
+                        </button>
+                    </div>
+
+                    <div class="nav-bar-group">
+                        <label style="font-weight: 600; color: var(--text-secondary);">@Loc["JumpToPage"]</label>
+                        <input type="number" min="1" max="@selectedFile.PageCount" @bind="jumpPageInput" class="compact-input" style="width: 68px;" />
+                        <button type="button" class="btn-tool-action" style="padding: 0.35rem 0.75rem; font-size: 0.82rem;" @onclick="JumpToPageAsync">
+                            @Loc["JumpButton"]
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Interactive High-Resolution PDF Page Stage -->
+                <div class="sign-stage-wrapper">
+                    <div id="redact-page-stage" class="sign-page-viewport blur-stage-viewport" @onclick="OnStageClicked">
+                        <canvas id="redact-stage-canvas" dir="ltr" class="sign-page-canvas"></canvas>
+
+                        @foreach (var region in GetPageRegions(activePageNum))
+                        {
+                            bool isSelected = selectedRegionId == region.Id;
+                            string leftPct = (region.XPercent * 100.0).ToString("F2", CultureInfo.InvariantCulture);
+                            string topPct = (region.YPercent * 100.0).ToString("F2", CultureInfo.InvariantCulture);
+                            string widthPct = (region.WidthPercent * 100.0).ToString("F2", CultureInfo.InvariantCulture);
+                            string heightPct = (region.HeightPercent * 100.0).ToString("F2", CultureInfo.InvariantCulture);
+                            string contrast = GetContrastColor(region.ColorHex);
+
+                            <div @key="region.Id"
+                                 class="redact-region-box @(isSelected ? "selected" : "")"
+                                 style="left: @(leftPct)%; top: @(topPct)%; width: @(widthPct)%; height: @(heightPct)%; background: @region.ColorHex; border-color: @(isSelected ? "#DC2626" : region.ColorHex); color: @contrast;"
+                                 title="@(string.IsNullOrWhiteSpace(region.SourceTerm) ? region.Label : region.SourceTerm)"
+                                 @onpointerdown:stopPropagation="true"
+                                 @onclick="() => SelectRegion(region)"
+                                 @onclick:stopPropagation="true">
+                                @if (!string.IsNullOrWhiteSpace(region.Label))
+                                {
+                                    <span class="redact-region-label">@region.Label</span>
+                                }
+                                <button type="button"
+                                        class="blur-region-delete-btn"
+                                        title="@Loc["Remove"]"
+                                        @onpointerdown:stopPropagation="true"
+                                        @onclick="() => RemoveRegion(region.Id)"
+                                        @onclick:stopPropagation="true">✕</button>
+                            </div>
+                        }
+                    </div>
+
+                    <div style="margin-top: 0.85rem; font-size: 0.85rem; color: var(--text-secondary); font-weight: 600; text-align: center;">
+                        @Loc["RedactDrawHint"]
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Sidebar: Compliance Redaction Toolkit -->
+            <aside class="watermark-sidebar">
+                <div class="watermark-sidebar-header">
+                    @Loc["RedactToolkitTitle"]
+                </div>
+
+                <div class="watermark-sidebar-body">
+                    <!-- Find & Auto-Redact Section -->
+                    <div class="wm-section">
+                        <label class="wm-label">@Loc["RedactFindTitle"]</label>
+                        <input type="text"
+                               class="compact-input"
+                               style="width: 100%; margin-bottom: 0.45rem;"
+                               placeholder="@Loc["RedactFindPlaceholder"]"
+                               @bind="searchQuery"
+                               @bind:event="oninput" />
+
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.5rem; font-size: 0.78rem; color: var(--text-secondary);">
+                            <label style="display: inline-flex; align-items: center; gap: 0.3rem; cursor: pointer;">
+                                <input type="checkbox" @bind="searchCaseSensitive" />
+                                <span>@Loc["RedactCaseSensitive"]</span>
+                            </label>
+                            <label style="display: inline-flex; align-items: center; gap: 0.3rem; cursor: pointer;">
+                                <input type="checkbox" @bind="searchUseRegex" />
+                                <span>@Loc["RedactUseRegex"]</span>
+                            </label>
+                        </div>
+
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.55rem;">
+                            <button type="button" class="wm-preset-chip redact-preset-chip" @onclick="() => ApplyPatternPreset(EmailPattern)">@Loc["RedactPresetEmail"]</button>
+                            <button type="button" class="wm-preset-chip redact-preset-chip" @onclick="() => ApplyPatternPreset(PhonePattern)">@Loc["RedactPresetPhone"]</button>
+                            <button type="button" class="wm-preset-chip redact-preset-chip" @onclick="() => ApplyPatternPreset(SsnIdPattern)">@Loc["RedactPresetSsn"]</button>
+                            <button type="button" class="wm-preset-chip redact-preset-chip" @onclick="() => ApplyPatternPreset(IbanPattern)">@Loc["RedactPresetIban"]</button>
+                            <button type="button" class="wm-preset-chip redact-preset-chip" @onclick="() => ApplyPatternPreset(CardPattern)">@Loc["RedactPresetCard"]</button>
+                        </div>
+
+                        <button type="button"
+                                class="btn-tool-action"
+                                style="width: 100%; justify-content: center; border-color: #FECACA; color: #B91C1C; background: #FEF2F2;"
+                                disabled="@(isSearching || string.IsNullOrWhiteSpace(searchQuery))"
+                                @onclick="FindAndRedactAllAsync">
+                            @(isSearching ? Loc["RedactSearchingStatus"] : Loc["RedactFindAllBtn"])
+                        </button>
+
+                        @if (lastSearchNoMatches)
+                        {
+                            <div style="margin-top: 0.4rem; font-size: 0.78rem; color: var(--text-secondary); font-weight: 600;">
+                                @Loc["RedactNoMatches"]
+                            </div>
+                        }
+                        else if (lastSearchTotal > 0)
+                        {
+                            <div style="margin-top: 0.4rem; font-size: 0.78rem; color: var(--text-secondary); font-weight: 600;">
+                                @string.Format(Loc["RedactMatchesAdded"], lastSearchAdded, lastSearchTotal)
+                            </div>
+                        }
+                    </div>
+
+                    <!-- Box Style Section -->
+                    <div class="wm-section">
+                        <label class="wm-label">@Loc["RedactColorLabel"]</label>
+                        <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+                            @foreach (var swatch in ColorSwatches)
+                            {
+                                <button type="button"
+                                        class="redact-color-swatch @(string.Equals(activeColorHex, swatch, StringComparison.OrdinalIgnoreCase) ? "active" : "")"
+                                        style="background: @swatch;"
+                                        title="@swatch"
+                                        @onclick="() => SetColor(swatch)"></button>
+                            }
+                            <input type="color"
+                                   value="@activeColorHex"
+                                   @oninput="OnColorPicked"
+                                   title="@Loc["RedactColorLabel"]"
+                                   class="redact-color-picker" />
+                        </div>
+                    </div>
+
+                    <div class="wm-section">
+                        <label class="wm-label">@Loc["RedactLabelField"]</label>
+                        <input type="text"
+                               class="compact-input"
+                               style="width: 100%; margin-bottom: 0.4rem;"
+                               placeholder="@Loc["RedactLabelPlaceholder"]"
+                               maxlength="24"
+                               value="@activeLabel"
+                               @oninput="OnLabelChanged" />
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                            <button type="button" class="wm-preset-chip redact-preset-chip" @onclick='() => SetLabel(Loc["RedactStampRedacted"])'>@Loc["RedactStampRedacted"]</button>
+                            <button type="button" class="wm-preset-chip redact-preset-chip" @onclick='() => SetLabel(Loc["RedactStampConfidential"])'>@Loc["RedactStampConfidential"]</button>
+                            <button type="button" class="wm-preset-chip redact-preset-chip" @onclick='() => SetLabel(Loc["RedactStampPrivate"])'>@Loc["RedactStampPrivate"]</button>
+                            <button type="button" class="wm-preset-chip redact-preset-chip" @onclick='() => SetLabel("")'>@Loc["RedactLabelNone"]</button>
+                        </div>
+                        @if (regions.Count > 1)
+                        {
+                            <button type="button"
+                                    class="btn-tool-action"
+                                    style="width: 100%; justify-content: center; margin-top: 0.45rem; font-size: 0.76rem; padding: 0.3rem 0.6rem;"
+                                    @onclick="ApplyActiveStyleToAllRegions">
+                                @Loc["RedactApplyStyleAll"]
+                            </button>
+                        }
+                    </div>
+
+                    <!-- Compliance Sanitization Options -->
+                    <div class="wm-section">
+                        <label class="wm-label">@Loc["RedactSanitizeTitle"]</label>
+                        <label class="redact-check-row">
+                            <input type="checkbox" @bind="scrubMetadata" />
+                            <span>@Loc["RedactScrubMetadata"]</span>
+                        </label>
+                        <label class="redact-check-row">
+                            <input type="checkbox" @bind="removeAnnotations" />
+                            <span>@Loc["RedactRemoveAnnotations"]</span>
+                        </label>
+                    </div>
+
+                    <!-- Region Actions -->
+                    <div class="wm-section">
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
+                            <button type="button" class="btn-tool-action" disabled="@(regions.Count == 0)" @onclick="UndoLastRegion">
+                                @Loc["RedactUndoBtn"]
+                            </button>
+                            <button type="button" class="btn-tool-action" disabled="@(!GetPageRegions(activePageNum).Any())" @onclick="ClearCurrentPage">
+                                @Loc["RedactClearPageBtn"]
+                            </button>
+                            <button type="button" class="btn-tool-action" disabled="@(regions.Count == 0)" @onclick="ClearAllRegions" style="color: var(--danger);">
+                                @Loc["RedactClearAllBtn"]
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="wm-section" style="background: #FEF2F2; border: 1px solid #FECACA; border-radius: 10px; padding: 0.75rem; font-size: 0.8rem; color: #991B1B; line-height: 1.5;">
+                        @Loc["RedactComplianceNote"]
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(errorMessage))
+                    {
+                        <div class="status-banner error" style="margin-bottom: 0.75rem;">
+                            @errorMessage
+                        </div>
+                    }
+
+                    @if (lastSuccessRegions > 0)
+                    {
+                        <div class="status-banner success" style="margin-bottom: 0.75rem;">
+                            @($"{Loc["RedactSuccessMsg"]} ({lastSuccessRegions} / {lastSuccessPages} {Loc["PagesCount"]} — {lastSuccessMs} {Loc["Milliseconds"]})")
+                        </div>
+                    }
+
+                    <button type="button"
+                            class="btn-primary-action"
+                            style="width: 100%; background: #B91C1C;"
+                            disabled="@(isProcessing || regions.Count == 0)"
+                            @onclick="ApplyRedactionsAndDownloadAsync">
+                        @if (isProcessing)
+                        {
+                            <span>@Loc["RedactApplyingStatus"]</span>
+                        }
+                        else
+                        {
+                            <span>@Loc["RedactApplyBtn"]</span>
+                        }
+                    </button>
+                </div>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    private const string EmailPattern = @"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}";
+    private const string PhonePattern = @"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?)?\d{3,4}[\s.-]?\d{3,4}";
+    private const string SsnIdPattern = @"\b\d{3}-\d{2}-\d{4}\b|\b\d{9,10}\b";
+    private const string IbanPattern = @"\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b";
+    private const string CardPattern = @"\b(?:\d{4}[\s-]?){3}\d{4}\b";
+
+    private static readonly string[] ColorSwatches = ["#000000", "#0F172A", "#7F1D1D", "#1E3A8A", "#FFFFFF"];
+
+    private DocumentItem? selectedFile;
+    private readonly FileUploadProgressState uploadState = new();
+    private readonly List<PdfRedactRegion> regions = [];
+    private Guid? selectedRegionId;
+
+    private int activePageNum = 1;
+    private int jumpPageInput = 1;
+    private string activeColorHex = "#000000";
+    private string activeLabel = "";
+    private bool scrubMetadata = true;
+    private bool removeAnnotations = true;
+
+    private string searchQuery = "";
+    private bool searchCaseSensitive;
+    private bool searchUseRegex;
+    private bool isSearching;
+    private bool lastSearchNoMatches;
+    private int lastSearchAdded;
+    private int lastSearchTotal;
+
+    private bool isProcessing;
+    private bool needsPdfInit;
+    private bool needsPageRender;
+    private DateTime lastDrawnUtc = DateTime.MinValue;
+    private string? errorMessage;
+    private int lastSuccessRegions;
+    private int lastSuccessPages;
+    private long lastSuccessMs;
+    private DotNetObjectReference<RedactPdf>? _dotNetRef;
+
+    private sealed class TextSearchMatch
+    {
+        public int PageNumber { get; set; }
+        public double XPercent { get; set; }
+        public double YPercent { get; set; }
+        public double WidthPercent { get; set; }
+        public double HeightPercent { get; set; }
+        public string? MatchedText { get; set; }
+    }
+
+    protected override void OnInitialized()
+    {
+        Loc.OnChange += StateHasChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (needsPdfInit && selectedFile != null)
+        {
+            needsPdfInit = false;
+            needsPageRender = false;
+            try
+            {
+                _dotNetRef ??= DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("mnshor.initLazyPdfPreview", "redact-thumbs-hidden", selectedFile.Data);
+                await JS.InvokeVoidAsync("mnshor.renderHighResSignPage", "redact-stage-canvas", activePageNum);
+                await JS.InvokeVoidAsync("mnshor.initBlurStage", "redact-page-stage", _dotNetRef);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                StateHasChanged();
+            }
+        }
+        else if (needsPageRender && selectedFile != null)
+        {
+            needsPageRender = false;
+            try
+            {
+                await JS.InvokeVoidAsync("mnshor.renderHighResSignPage", "redact-stage-canvas", activePageNum);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        errorMessage = null;
+        ClearSuccessBanner();
+        ClearSearchStatus();
+        var file = e.File;
+        if (file == null) return;
+
+        try
+        {
+            var data = await BrowserFileReader.ReadWithProgressAsync(
+                file,
+                500L * 1024 * 1024,
+                uploadState,
+                () => InvokeAsync(StateHasChanged));
+            int pageCount = PdfEngine.GetPageCount(data);
+
+            selectedFile = new DocumentItem
+            {
+                FileName = file.Name,
+                Data = data,
+                Size = data.Length,
+                PageCount = pageCount
+            };
+
+            regions.Clear();
+            selectedRegionId = null;
+            activePageNum = 1;
+            jumpPageInput = 1;
+            needsPdfInit = true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            uploadState.Reset();
+        }
+    }
+
+    [JSInvokable]
+    public void OnBlurRegionDrawn(double xPct, double yPct, double wPct, double hPct)
+    {
+        var region = new PdfRedactRegion
+        {
+            PageNumber = activePageNum,
+            XPercent = Math.Clamp(xPct, 0, 1),
+            YPercent = Math.Clamp(yPct, 0, 1),
+            WidthPercent = Math.Clamp(wPct, 0.004, 1),
+            HeightPercent = Math.Clamp(hPct, 0.004, 1),
+            ColorHex = activeColorHex,
+            Label = string.IsNullOrWhiteSpace(activeLabel) ? null : activeLabel.Trim()
+        };
+        regions.Add(region);
+        selectedRegionId = region.Id;
+        lastDrawnUtc = DateTime.UtcNow;
+        errorMessage = null;
+        ClearSuccessBanner();
+        StateHasChanged();
+    }
+
+    private void OnStageClicked()
+    {
+        // Ignore the synthetic click event that fires immediately after pointerup at the end of drawing
+        if ((DateTime.UtcNow - lastDrawnUtc).TotalMilliseconds < 350)
+            return;
+
+        selectedRegionId = null;
+    }
+
+    private void ClearSearchStatus()
+    {
+        lastSearchNoMatches = false;
+        lastSearchAdded = 0;
+        lastSearchTotal = 0;
+    }
+
+    private void ClearSuccessBanner()
+    {
+        lastSuccessRegions = 0;
+        lastSuccessPages = 0;
+        lastSuccessMs = 0;
+    }
+
+    private async Task ApplyPatternPreset(string regex)
+    {
+        searchQuery = regex;
+        searchUseRegex = true;
+        searchCaseSensitive = false;
+        await FindAndRedactAllAsync();
+    }
+
+    private async Task FindAndRedactAllAsync()
+    {
+        if (selectedFile == null || string.IsNullOrWhiteSpace(searchQuery)) return;
+
+        isSearching = true;
+        errorMessage = null;
+        ClearSearchStatus();
+
+        try
+        {
+            var matches = await JS.InvokeAsync<TextSearchMatch[]>(
+                "mnshor.searchPdfTextRegions",
+                searchQuery,
+                searchUseRegex,
+                searchCaseSensitive,
+                250);
+
+            if (matches == null || matches.Length == 0)
+            {
+                lastSearchNoMatches = true;
+                return;
+            }
+
+            int added = 0;
+            int? firstPageWithMatch = null;
+            foreach (var m in matches)
+            {
+                bool duplicate = regions.Any(r =>
+                    r.PageNumber == m.PageNumber &&
+                    Math.Abs(r.XPercent - m.XPercent) < 0.003 &&
+                    Math.Abs(r.YPercent - m.YPercent) < 0.003 &&
+                    Math.Abs(r.WidthPercent - m.WidthPercent) < 0.003 &&
+                    Math.Abs(r.HeightPercent - m.HeightPercent) < 0.003);
+
+                if (duplicate) continue;
+
+                regions.Add(new PdfRedactRegion
+                {
+                    PageNumber = m.PageNumber,
+                    XPercent = Math.Clamp(m.XPercent, 0, 1),
+                    YPercent = Math.Clamp(m.YPercent, 0, 1),
+                    WidthPercent = Math.Clamp(m.WidthPercent, 0.004, 1),
+                    HeightPercent = Math.Clamp(m.HeightPercent, 0.004, 1),
+                    ColorHex = activeColorHex,
+                    Label = string.IsNullOrWhiteSpace(activeLabel) ? null : activeLabel.Trim(),
+                    SourceTerm = m.MatchedText
+                });
+                added++;
+                firstPageWithMatch ??= m.PageNumber;
+            }
+
+            lastSearchAdded = added;
+            lastSearchTotal = matches.Length;
+            if (firstPageWithMatch.HasValue && firstPageWithMatch.Value != activePageNum)
+            {
+                activePageNum = firstPageWithMatch.Value;
+                jumpPageInput = activePageNum;
+                needsPageRender = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"{Loc["RedactSearchError"]} {ex.Message}";
+        }
+        finally
+        {
+            isSearching = false;
+        }
+    }
+
+    private IEnumerable<PdfRedactRegion> GetPageRegions(int pageNum) =>
+        regions.Where(r => r.PageNumber == pageNum);
+
+    private void SelectRegion(PdfRedactRegion region)
+    {
+        selectedRegionId = region.Id;
+        activeColorHex = region.ColorHex;
+        activeLabel = region.Label ?? string.Empty;
+    }
+
+    private void SetColor(string hex)
+    {
+        activeColorHex = hex;
+        if (selectedRegionId.HasValue)
+        {
+            var reg = regions.FirstOrDefault(r => r.Id == selectedRegionId.Value);
+            if (reg != null) reg.ColorHex = hex;
+        }
+        else if (regions.Count > 0)
+        {
+            foreach (var reg in regions)
+            {
+                reg.ColorHex = hex;
+            }
+        }
+    }
+
+    private void OnColorPicked(ChangeEventArgs e)
+    {
+        var val = e.Value?.ToString();
+        if (!string.IsNullOrWhiteSpace(val))
+        {
+            SetColor(val);
+        }
+    }
+
+    private void SetLabel(string label)
+    {
+        activeLabel = label;
+        string? normalized = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+        if (selectedRegionId.HasValue)
+        {
+            var reg = regions.FirstOrDefault(r => r.Id == selectedRegionId.Value);
+            if (reg != null) reg.Label = normalized;
+        }
+        else if (regions.Count > 0)
+        {
+            foreach (var reg in regions)
+            {
+                reg.Label = normalized;
+            }
+        }
+    }
+
+    private void ApplyActiveStyleToAllRegions()
+    {
+        string? normalized = string.IsNullOrWhiteSpace(activeLabel) ? null : activeLabel.Trim();
+        foreach (var reg in regions)
+        {
+            reg.ColorHex = activeColorHex;
+            reg.Label = normalized;
+        }
+    }
+
+    private void OnLabelChanged(ChangeEventArgs e)
+    {
+        SetLabel(e.Value?.ToString() ?? string.Empty);
+    }
+
+    private static string GetContrastColor(string hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return "#FFFFFF";
+        var clean = hex.Trim().TrimStart('#');
+        if (clean.Length == 3)
+            clean = $"{clean[0]}{clean[0]}{clean[1]}{clean[1]}{clean[2]}{clean[2]}";
+        if (clean.Length != 6) return "#FFFFFF";
+        if (int.TryParse(clean[..2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int r) &&
+            int.TryParse(clean.Substring(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int g) &&
+            int.TryParse(clean.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int b))
+        {
+            double lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+            return lum > 0.58 ? "#0F172A" : "#FFFFFF";
+        }
+        return "#FFFFFF";
+    }
+
+    private void RemoveRegion(Guid id)
+    {
+        regions.RemoveAll(r => r.Id == id);
+        if (selectedRegionId == id) selectedRegionId = null;
+    }
+
+    private void UndoLastRegion()
+    {
+        if (regions.Count > 0)
+        {
+            var removed = regions[^1];
+            regions.RemoveAt(regions.Count - 1);
+            if (selectedRegionId == removed.Id) selectedRegionId = null;
+        }
+    }
+
+    private void ClearCurrentPage()
+    {
+        regions.RemoveAll(r => r.PageNumber == activePageNum);
+        selectedRegionId = null;
+    }
+
+    private void ClearAllRegions()
+    {
+        regions.Clear();
+        selectedRegionId = null;
+        ClearSearchStatus();
+    }
+
+    private Task PrevPageAsync()
+    {
+        if (activePageNum > 1)
+        {
+            activePageNum--;
+            jumpPageInput = activePageNum;
+            selectedRegionId = null;
+            needsPageRender = true;
+        }
+        return Task.CompletedTask;
+    }
+
+    private Task NextPageAsync()
+    {
+        if (selectedFile != null && activePageNum < selectedFile.PageCount)
+        {
+            activePageNum++;
+            jumpPageInput = activePageNum;
+            selectedRegionId = null;
+            needsPageRender = true;
+        }
+        return Task.CompletedTask;
+    }
+
+    private Task JumpToPageAsync()
+    {
+        if (selectedFile == null) return Task.CompletedTask;
+        int clamped = Math.Clamp(jumpPageInput, 1, selectedFile.PageCount);
+        activePageNum = clamped;
+        jumpPageInput = clamped;
+        selectedRegionId = null;
+        needsPageRender = true;
+        return Task.CompletedTask;
+    }
+
+    private async Task ApplyRedactionsAndDownloadAsync()
+    {
+        if (selectedFile == null) return;
+        if (regions.Count == 0)
+        {
+            errorMessage = Loc["RedactNoRegionsError"];
+            return;
+        }
+
+        isProcessing = true;
+        errorMessage = null;
+        ClearSuccessBanner();
+
+        try
+        {
+            var options = new PdfRedactOptions
+            {
+                Regions = regions.ToList(),
+                ScrubMetadata = scrubMetadata,
+                RemoveAnnotations = removeAnnotations
+            };
+
+            var modifiedPageNumbers = regions.Select(r => r.PageNumber).Distinct().OrderBy(p => p).ToList();
+            foreach (int pageNum in modifiedPageNumbers)
+            {
+                var pageRegions = regions
+                    .Where(r => r.PageNumber == pageNum)
+                    .Select(r => new
+                    {
+                        xPercent = r.XPercent,
+                        yPercent = r.YPercent,
+                        widthPercent = r.WidthPercent,
+                        heightPercent = r.HeightPercent,
+                        colorHex = r.ColorHex,
+                        label = r.Label ?? string.Empty
+                    })
+                    .ToArray();
+
+                var flattenedBytes = await JS.InvokeAsync<byte[]>("mnshor.renderRedactedPdfPageBytes", pageNum, pageRegions);
+                options.FlattenedPages[pageNum] = flattenedBytes;
+            }
+
+            var result = await PdfEngine.RedactPdfAsync(selectedFile, options);
+            if (result.Success && result.OutputData != null)
+            {
+                await JS.InvokeVoidAsync("mnshor.downloadFileFromByteArray", result.OutputFileName, result.ContentType, result.OutputData);
+                lastSuccessRegions = regions.Count;
+                lastSuccessPages = modifiedPageNumbers.Count;
+                lastSuccessMs = result.ElapsedMilliseconds;
+            }
+            else
+            {
+                errorMessage = result.ErrorMessage ?? Loc["RedactApplyFailed"];
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task ResetFileAsync()
+    {
+        selectedFile = null;
+        uploadState.Reset();
+        regions.Clear();
+        selectedRegionId = null;
+        ClearSearchStatus();
+        errorMessage = null;
+        ClearSuccessBanner();
+        try
+        {
+            await JS.InvokeVoidAsync("mnshor.disposeBlurStage", "redact-page-stage");
+            await JS.InvokeVoidAsync("mnshor.disposePdfPreview");
+        }
+        catch { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Loc.OnChange -= StateHasChanged;
+        try
+        {
+            await JS.InvokeVoidAsync("mnshor.disposeBlurStage", "redact-page-stage");
+            await JS.InvokeVoidAsync("mnshor.disposePdfPreview");
+        }
+        catch { }
+        _dotNetRef?.Dispose();
+    }
+}

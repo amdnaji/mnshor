@@ -2408,4 +2408,121 @@ public class FastPdfEngine : IPdfEngine
             }
         });
     }
+
+    public Task<ExecutionResult> RedactPdfAsync(DocumentItem document, PdfRedactOptions options)
+    {
+        return Task.Run(() =>
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                if (document?.Data == null || document.Data.Length == 0)
+                {
+                    sw.Stop();
+                    return ExecutionResult.Fail("Source PDF is empty.", sw.ElapsedMilliseconds);
+                }
+
+                if (options == null || options.FlattenedPages == null || options.FlattenedPages.Count == 0)
+                {
+                    sw.Stop();
+                    return ExecutionResult.Fail("No redacted pages provided.", sw.ElapsedMilliseconds);
+                }
+
+                using var inMs = new MemoryStream(document.Data, writable: false);
+                using var inDoc = PdfReader.Open(inMs, PdfDocumentOpenMode.Import);
+                using var outDoc = new PdfDocument();
+                outDoc.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
+
+                if (options.ScrubMetadata)
+                {
+                    outDoc.Info.Elements.Clear();
+                    if (outDoc.Internals.Catalog.Elements.ContainsKey("/Metadata"))
+                        outDoc.Internals.Catalog.Elements.Remove("/Metadata");
+                    if (outDoc.Internals.Catalog.Elements.ContainsKey("/PieceInfo"))
+                        outDoc.Internals.Catalog.Elements.Remove("/PieceInfo");
+                    if (outDoc.Internals.Catalog.Elements.ContainsKey("/StructTreeRoot"))
+                        outDoc.Internals.Catalog.Elements.Remove("/StructTreeRoot");
+                    if (outDoc.Internals.Catalog.Elements.ContainsKey("/Outlines"))
+                        outDoc.Internals.Catalog.Elements.Remove("/Outlines");
+                    if (outDoc.Internals.Catalog.Elements.ContainsKey("/Names"))
+                        outDoc.Internals.Catalog.Elements.Remove("/Names");
+                }
+                else
+                {
+                    outDoc.Info.Title = inDoc.Info.Title;
+                    outDoc.Info.Author = inDoc.Info.Author;
+                    outDoc.Info.Subject = inDoc.Info.Subject;
+                    outDoc.Info.Keywords = inDoc.Info.Keywords;
+                    outDoc.Info.Creator = "Mnshor";
+                }
+
+                int pageCount = inDoc.PageCount;
+                int modifiedPages = 0;
+
+                for (int i = 0; i < pageCount; i++)
+                {
+                    int pageNum = i + 1;
+                    var srcPage = inDoc.Pages[i];
+
+                    if (options.FlattenedPages.TryGetValue(pageNum, out var imgBytes) &&
+                        imgBytes != null && imgBytes.Length > 0)
+                    {
+                        var newPage = outDoc.AddPage();
+                        bool isRotated90 = (srcPage.Rotate % 180) != 0;
+                        newPage.Width = isRotated90 ? srcPage.Height : srcPage.Width;
+                        newPage.Height = isRotated90 ? srcPage.Width : srcPage.Height;
+                        newPage.Rotate = 0;
+
+                        using var imgMs = new MemoryStream(imgBytes, writable: false);
+                        using var xImg = XImage.FromStream(imgMs);
+                        using var gfx = XGraphics.FromPdfPage(newPage);
+                        gfx.DrawImage(xImg, 0, 0, newPage.Width.Point, newPage.Height.Point);
+                        modifiedPages++;
+                    }
+                    else
+                    {
+                        var copiedPage = outDoc.AddPage(srcPage);
+                        if (options.RemoveAnnotations && copiedPage.Elements.ContainsKey("/Annots"))
+                        {
+                            copiedPage.Elements.Remove("/Annots");
+                        }
+                        if (options.ScrubMetadata)
+                        {
+                            copiedPage.Elements.Remove("/Metadata");
+                            copiedPage.Elements.Remove("/PieceInfo");
+                            copiedPage.Elements.Remove("/Thumb");
+                        }
+                    }
+                }
+
+                if (modifiedPages == 0)
+                {
+                    sw.Stop();
+                    return ExecutionResult.Fail("No valid redacted pages matched the document.", sw.ElapsedMilliseconds);
+                }
+
+                if (options.RemoveAnnotations && outDoc.Internals.Catalog.Elements.ContainsKey("/AcroForm"))
+                {
+                    outDoc.Internals.Catalog.Elements.Remove("/AcroForm");
+                }
+
+                using var outMs = new MemoryStream();
+                outDoc.Save(outMs, false);
+                var resultBytes = outMs.ToArray();
+
+                sw.Stop();
+                string baseName = Path.GetFileNameWithoutExtension(
+                    string.IsNullOrWhiteSpace(document.FileName) ? "Document.pdf" : document.FileName);
+                string fileName = $"{baseName}_redacted_{DateTime.Now:yyyyMMdd_HHmmss}.pdf";
+                string summary = $"Redacted {modifiedPages} of {pageCount} page(s) in {sw.ElapsedMilliseconds} ms";
+
+                return ExecutionResult.Ok(resultBytes, fileName, summary, sw.ElapsedMilliseconds, "application/pdf");
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                return ExecutionResult.Fail($"Redact PDF error: {ex.Message}", sw.ElapsedMilliseconds);
+            }
+        });
+    }
 }
