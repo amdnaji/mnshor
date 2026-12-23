@@ -102,9 +102,11 @@ window.mnshor.renderPromoPdfPage = async function (pdfUrl, canvasId) {
         const targetWidth = canvas.parentElement ? Math.max(240, canvas.parentElement.clientWidth) : 340;
         const scale = (targetWidth / baseViewport.width) * (window.devicePixelRatio || 1.5);
         const viewport = page.getViewport({ scale });
+        canvas.dir = 'ltr';
         canvas.width = viewport.width;
         canvas.height = viewport.height;
         const ctx = canvas.getContext('2d');
+        ctx.direction = 'ltr';
         await page.render({ canvasContext: ctx, viewport }).promise;
     } catch (e) {
         console.warn('Promo PDF render error:', e);
@@ -158,10 +160,12 @@ window.mnshor._renderSinglePage = async function (pageNum) {
         const viewport = page.getViewport({ scale: scale });
 
         const canvas = document.createElement('canvas');
+        canvas.dir = 'ltr';
         canvas.width = viewport.width;
         canvas.height = viewport.height;
 
         const context = canvas.getContext('2d');
+        context.direction = 'ltr';
         await page.render({
             canvas: canvas,
             canvasContext: context,
@@ -294,10 +298,12 @@ window.mnshor.renderHighResSignPage = async function (canvasId, pageNum) {
         const scale = targetWidth / baseViewport.width;
         const viewport = page.getViewport({ scale: scale });
 
+        canvas.dir = 'ltr';
         canvas.width = viewport.width;
         canvas.height = viewport.height;
 
         const ctx = canvas.getContext('2d');
+        ctx.direction = 'ltr';
         await page.render({
             canvas: canvas,
             canvasContext: ctx,
@@ -562,6 +568,8 @@ window.mnshor.renderSinglePdfPageForPptx = async function (pageNum, scale) {
     const ctx = canvas.getContext('2d');
 
     // Fill white background before rendering so transparent PDF pages don't turn black in JPEG
+    canvas.dir = 'ltr';
+    ctx.direction = 'ltr';
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -644,6 +652,8 @@ window.mnshor.renderSinglePdfPageToImage = async function (pageNum, scale, mimeT
     const ctx = canvas.getContext('2d');
 
     // Fill white background for JPEG (and default PDF white page) so transparent areas never turn black
+    canvas.dir = 'ltr';
+    ctx.direction = 'ltr';
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -792,7 +802,7 @@ window.mnshor.initBlurStage = function (stageId, dotNetRef) {
     };
 
     const startDraw = (clientX, clientY, target) => {
-        if (target && target.closest && target.closest('.blur-region-box')) return false;
+        if (target && target.closest && target.closest('.blur-region-box, .redact-region-box, .blur-region-delete-btn, button')) return false;
 
         const pos = getRelPosFromClient(clientX, clientY);
         if (pos.width <= 0 || pos.height <= 0) return false;
@@ -1036,6 +1046,8 @@ window.mnshor.renderBlurredPdfPageBytes = async function (pageNum, regions) {
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
     // Fill white background before rendering PDF page
+    canvas.dir = 'ltr';
+    ctx.direction = 'ltr';
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport }).promise;
@@ -1106,6 +1118,301 @@ window.mnshor.renderBlurredPdfPageBytes = async function (pageNum, regions) {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
     const buf = await blob.arrayBuffer();
     return new Uint8Array(buf);
+};
+
+// =========================================================
+// Compliance-Grade Redact PDF Helpers
+// =========================================================
+window.mnshor._redactContrastColor = function (hex) {
+    if (!hex || typeof hex !== 'string') return '#FFFFFF';
+    const clean = hex.replace('#', '').trim();
+    const full = clean.length === 3
+        ? clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2]
+        : clean;
+    if (full.length !== 6) return '#FFFFFF';
+    const r = parseInt(full.slice(0, 2), 16);
+    const g = parseInt(full.slice(2, 4), 16);
+    const b = parseInt(full.slice(4, 6), 16);
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return luminance > 0.58 ? '#0F172A' : '#FFFFFF';
+};
+
+window.mnshor.renderRedactedPdfPageBytes = async function (pageNum, regions) {
+    if (!window.mnshor._pdfDoc) {
+        throw new Error('PDF document is not loaded.');
+    }
+
+    const page = await window.mnshor._pdfDoc.getPage(pageNum);
+    const scale = 2.0;
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.dir = 'ltr';
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const ctx = canvas.getContext('2d');
+    ctx.direction = 'ltr';
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+
+    for (const r of (regions || [])) {
+        const rx = Math.max(0, Math.floor(r.xPercent * canvas.width));
+        const ry = Math.max(0, Math.floor(r.yPercent * canvas.height));
+        const rw = Math.max(1, Math.min(canvas.width - rx, Math.ceil(r.widthPercent * canvas.width)));
+        const rh = Math.max(1, Math.min(canvas.height - ry, Math.ceil(r.heightPercent * canvas.height)));
+        const fill = (r.colorHex && /^#[0-9a-fA-F]{3,6}$/.test(r.colorHex)) ? r.colorHex : '#000000';
+
+        // Solid opaque overwrite directly onto flattened page pixels
+        ctx.save();
+        ctx.globalAlpha = 1.0;
+        ctx.fillStyle = fill;
+        ctx.fillRect(rx, ry, rw, rh);
+
+        const label = (r.label || '').trim();
+        if (label && rw >= 24 && rh >= 12) {
+            const textColor = window.mnshor._redactContrastColor(fill);
+            ctx.direction = window.mnshor._hasArabicChars(label) ? 'rtl' : 'ltr';
+            ctx.fillStyle = textColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            let fontSize = Math.max(9, Math.min(28, Math.floor(rh * 0.56)));
+            ctx.font = `700 ${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+            while (fontSize > 8 && ctx.measureText(label).width > rw - 8) {
+                fontSize -= 1;
+                ctx.font = `700 ${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+            }
+            ctx.beginPath();
+            ctx.rect(rx + 2, ry + 1, Math.max(1, rw - 4), Math.max(1, rh - 2));
+            ctx.clip();
+            ctx.fillText(label, rx + rw / 2, ry + rh / 2);
+        }
+        ctx.restore();
+    }
+
+    // Export lossless PNG so opaque redaction bars remain crisp with zero chroma ringing
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    const buf = await blob.arrayBuffer();
+    return new Uint8Array(buf);
+};
+
+window.mnshor._stripInvisibleBidi = function (str) {
+    if (!str) return '';
+    return str
+        .normalize('NFKC')
+        .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+        .replace(/\u00A0/g, ' ');
+};
+
+window.mnshor._normalizeArabicText = function (str) {
+    if (!str) return '';
+    return window.mnshor._stripInvisibleBidi(str)
+        .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+        .replace(/[أإآٱ]/g, 'ا')
+        .replace(/ى/g, 'ي')
+        .replace(/ة/g, 'ه');
+};
+
+window.mnshor._hasArabicChars = function (str) {
+    return /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(str || '');
+};
+
+window.mnshor.searchPdfTextRegions = async function (query, isRegex, caseSensitive, maxMatches) {
+    if (!window.mnshor._pdfDoc) {
+        throw new Error('PDF document is not loaded.');
+    }
+    if (!query || !query.trim()) {
+        return [];
+    }
+
+    const limit = Math.max(1, Math.min(500, Number(maxMatches) || 200));
+    const flags = caseSensitive ? 'g' : 'gi';
+    const isArabicQuery = !isRegex && window.mnshor._hasArabicChars(query);
+
+    let pattern;
+    if (isRegex) {
+        pattern = new RegExp(query, flags);
+    } else {
+        const baseQuery = isArabicQuery ? window.mnshor._normalizeArabicText(query.trim()) : query.trim();
+        const escaped = baseQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        pattern = new RegExp(escaped, flags);
+    }
+
+    const reversedArabicPattern = isArabicQuery
+        ? new RegExp(
+            Array.from(window.mnshor._normalizeArabicText(query.trim())).reverse().join('').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+            flags)
+        : null;
+
+    const results = [];
+    const seenKeys = new Set();
+    const numPages = window.mnshor._pdfDoc.numPages;
+
+    const pushResult = (pageNum, minX, maxX, minY, maxY, viewport, matchedText) => {
+        if (results.length >= limit) return;
+        if (!(minX < maxX && minY < maxY && viewport.width > 0 && viewport.height > 0)) return;
+        const padX = 2.0;
+        const padY = 1.5;
+        const xPct = Math.max(0, (minX - padX) / viewport.width);
+        const yPct = Math.max(0, (minY - padY) / viewport.height);
+        const wPct = Math.min(1 - xPct, (maxX - minX + padX * 2) / viewport.width);
+        const hPct = Math.min(1 - yPct, (maxY - minY + padY * 2) / viewport.height);
+        if (wPct <= 0.002 || hPct <= 0.002) return;
+
+        const key = `${pageNum}:${Math.round(xPct * 200)}:${Math.round(yPct * 200)}:${Math.round(wPct * 200)}:${Math.round(hPct * 200)}`;
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+
+        results.push({
+            pageNumber: pageNum,
+            xPercent: xPct,
+            yPercent: yPct,
+            widthPercent: wPct,
+            heightPercent: hPct,
+            matchedText
+        });
+    };
+
+    const searchOrderedItems = (pageNum, orderedItems, isRtlLine, viewport, activePattern, normalizeForArabic) => {
+        let lineText = '';
+        const spans = [];
+        let prevEdge = null;
+
+        for (const box of orderedItems) {
+            const rawStr = normalizeForArabic
+                ? window.mnshor._normalizeArabicText(box.str)
+                : window.mnshor._stripInvisibleBidi(box.str);
+            if (!rawStr) continue;
+
+            if (prevEdge !== null) {
+                const gap = isRtlLine ? (prevEdge - box.xRight) : (box.xLeft - prevEdge);
+                if (gap > Math.max(1.5, box.height * 0.2)) {
+                    lineText += ' ';
+                }
+            }
+            const start = lineText.length;
+            lineText += rawStr;
+            const end = lineText.length;
+            spans.push({ start, end, box, isRtlItem: isRtlLine || window.mnshor._hasArabicChars(box.str) });
+            prevEdge = isRtlLine
+                ? Math.min(prevEdge ?? box.xLeft, box.xLeft)
+                : Math.max(prevEdge ?? box.xRight, box.xRight);
+        }
+
+        if (!lineText) return;
+        activePattern.lastIndex = 0;
+        let match;
+        while ((match = activePattern.exec(lineText)) !== null && results.length < limit) {
+            const mStart = match.index;
+            const mEnd = mStart + match[0].length;
+            if (mEnd === mStart) {
+                activePattern.lastIndex++;
+                continue;
+            }
+
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            for (const s of spans) {
+                const overlapStart = Math.max(mStart, s.start);
+                const overlapEnd = Math.min(mEnd, s.end);
+                if (overlapEnd <= overlapStart) continue;
+
+                const len = Math.max(1, s.end - s.start);
+                const fStart = (overlapStart - s.start) / len;
+                const fEnd = (overlapEnd - s.start) / len;
+                const itemW = s.box.xRight - s.box.xLeft;
+
+                let ox1, ox2;
+                if (s.isRtlItem) {
+                    ox1 = s.box.xRight - itemW * fEnd;
+                    ox2 = s.box.xRight - itemW * fStart;
+                } else {
+                    ox1 = s.box.xLeft + itemW * fStart;
+                    ox2 = s.box.xLeft + itemW * fEnd;
+                }
+
+                if (ox1 < minX) minX = ox1;
+                if (ox2 > maxX) maxX = ox2;
+                if (s.box.yTop < minY) minY = s.box.yTop;
+                if (s.box.yBottom > maxY) maxY = s.box.yBottom;
+            }
+
+            pushResult(pageNum, minX, maxX, minY, maxY, viewport, match[0]);
+        }
+    };
+
+    for (let pageNum = 1; pageNum <= numPages && results.length < limit; pageNum++) {
+        const page = await window.mnshor._pdfDoc.getPage(pageNum);
+        const viewport = page.getViewport({ scale: 1.0 });
+        const textContent = await page.getTextContent();
+        const items = textContent.items || [];
+        if (items.length === 0) continue;
+
+        const lines = [];
+        for (const item of items) {
+            const str = item.str || '';
+            if (!str) continue;
+
+            const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
+            const fontHeight = Math.max(4, Math.hypot(tx[2], tx[3]) || Math.abs(item.height || 10));
+            const x = tx[4];
+            const yBaseline = tx[5];
+            const width = Math.max(1, Math.abs(item.width || 0));
+            const yTop = yBaseline - fontHeight * 0.92;
+            const yBottom = yBaseline + fontHeight * 0.24;
+
+            const box = {
+                str,
+                xLeft: Math.min(x, x + width),
+                xRight: Math.max(x, x + width),
+                yTop,
+                yBottom,
+                yMid: (yTop + yBottom) / 2,
+                height: fontHeight
+            };
+
+            let targetLine = null;
+            for (let i = lines.length - 1; i >= Math.max(0, lines.length - 4); i--) {
+                const line = lines[i];
+                const tol = Math.max(line.avgHeight, box.height) * 0.55;
+                if (Math.abs(line.yMid - box.yMid) <= tol) {
+                    targetLine = line;
+                    break;
+                }
+            }
+
+            if (!targetLine) {
+                lines.push({
+                    items: [box],
+                    yMid: box.yMid,
+                    avgHeight: box.height
+                });
+            } else {
+                targetLine.items.push(box);
+                targetLine.yMid = (targetLine.yMid + box.yMid) / 2;
+                targetLine.avgHeight = (targetLine.avgHeight + box.height) / 2;
+            }
+        }
+
+        for (const line of lines) {
+            if (results.length >= limit) break;
+            const lineHasArabic = line.items.some((b) => window.mnshor._hasArabicChars(b.str));
+
+            if (lineHasArabic) {
+                const rtlSorted = [...line.items].sort((a, b) => b.xRight - a.xRight);
+                searchOrderedItems(pageNum, rtlSorted, true, viewport, pattern, isArabicQuery);
+                if (reversedArabicPattern) {
+                    const ltrSorted = [...line.items].sort((a, b) => a.xLeft - b.xLeft);
+                    searchOrderedItems(pageNum, ltrSorted, false, viewport, reversedArabicPattern, true);
+                }
+            } else {
+                const ltrSorted = [...line.items].sort((a, b) => a.xLeft - b.xLeft);
+                searchOrderedItems(pageNum, ltrSorted, false, viewport, pattern, false);
+            }
+        }
+    }
+
+    return results;
 };
 
 // =========================================================================
@@ -1400,6 +1707,8 @@ window.mnshor.ocrSinglePdfPage = async function (pageNum, langCode, dotNetRef) {
         canvas.width = Math.max(1, Math.round(viewport.width));
         canvas.height = Math.max(1, Math.round(viewport.height));
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        canvas.dir = 'ltr';
+        ctx.direction = 'ltr';
 
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, canvas.width, canvas.height);

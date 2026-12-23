@@ -1842,6 +1842,7 @@ h1:focus {
     display: block;
     max-width: 100%;
     height: auto;
+    direction: ltr;
     pointer-events: none;
 }
 
@@ -2454,14 +2455,15 @@ h1:focus {
     display: block;
     width: 100%;
     height: auto;
+    direction: ltr;
     touch-action: none;
     pointer-events: none;
 }
 
 .blur-draw-marquee {
     position: absolute;
-    border: 2px dashed #7C3AED;
-    background: rgba(124, 58, 237, 0.16);
+    border: 2px dashed #DC2626;
+    background: rgba(220, 38, 38, 0.16);
     border-radius: 4px;
     pointer-events: none;
     z-index: 30;
@@ -2522,5 +2524,87 @@ h1:focus {
     align-items: center;
     justify-content: center;
     cursor: pointer;
+    z-index: 35;
+    pointer-events: auto;
     box-shadow: 0 2px 6px rgba(15, 23, 42, 0.28);
+}
+
+/* Compliance-Grade Redact PDF */
+.redact-region-box {
+    position: absolute;
+    border: 1.5px solid #000000;
+    border-radius: 2px;
+    cursor: pointer;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+    box-sizing: border-box;
+    transition: box-shadow 0.12s ease;
+}
+
+.redact-region-box.selected {
+    border: 2px solid #DC2626 !important;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.28);
+    z-index: 25;
+}
+
+.redact-region-label {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 3px;
+    pointer-events: none;
+    user-select: none;
+}
+
+.redact-preset-chip {
+    padding: 0.25rem 0.55rem !important;
+    font-size: 0.75rem !important;
+}
+
+.redact-color-swatch {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    border: 2px solid #CBD5E1;
+    cursor: pointer;
+    padding: 0;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.redact-color-swatch.active {
+    border-color: #DC2626;
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.25);
+    transform: scale(1.08);
+}
+
+.redact-color-picker {
+    width: 30px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.redact-check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    font-size: 0.8rem;
+    color: var(--text-primary);
+    line-height: 1.35;
+    margin-bottom: 0.4rem;
+    cursor: pointer;
+}
+
+.redact-check-row input[type="checkbox"] {
+    margin-top: 2px;
+    accent-color: #B91C1C;
 }

@@ -2328,4 +2328,93 @@ End of report.
             new PdfBlurOptions());
         Assert.False(noPages.Success);
     }
+
+    [Fact]
+    public async Task FastPdfEngine_RedactPdf_ReplacesPagesAndScrubsMetadata()
+    {
+        var raw = CreateSamplePdf(3, "Confidential");
+        // Seed metadata on the input document so we can verify scrubbing
+        var seeded = await _pdfEngine.UpdateMetadataAsync(
+            new DocumentItem { FileName = "Source.pdf", Data = raw, Size = raw.Length, PageCount = 3 },
+            new PdfMetadataModel { Title = "Secret Title", Author = "Jane Doe", Subject = "HR", Keywords = "SSN" },
+            sanitizeAll: false);
+        Assert.True(seeded.Success);
+        Assert.NotNull(seeded.OutputData);
+
+        var doc = new DocumentItem { FileName = "Contract.pdf", Data = seeded.OutputData, Size = seeded.OutputData.Length, PageCount = 3 };
+
+        using var bmp = new SkiaSharp.SKBitmap(100, 100);
+        using (var canvas = new SkiaSharp.SKCanvas(bmp))
+        {
+            canvas.Clear(SkiaSharp.SKColors.White);
+        }
+        using var img = SkiaSharp.SKImage.FromBitmap(bmp);
+        using var encoded = img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        var flattenedPageBytes = encoded.ToArray();
+
+        var options = new PdfRedactOptions
+        {
+            ScrubMetadata = true,
+            RemoveAnnotations = true,
+            Regions =
+            [
+                new PdfRedactRegion
+                {
+                    PageNumber = 2,
+                    XPercent = 0.1,
+                    YPercent = 0.2,
+                    WidthPercent = 0.4,
+                    HeightPercent = 0.1,
+                    ColorHex = "#000000",
+                    Label = "REDACTED"
+                }
+            ],
+            FlattenedPages = new Dictionary<int, byte[]>
+            {
+                [2] = flattenedPageBytes
+            }
+        };
+
+        var result = await _pdfEngine.RedactPdfAsync(doc, options);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.NotNull(result.OutputData);
+        Assert.Contains("_redacted_", result.OutputFileName);
+        Assert.Equal(3, _pdfEngine.GetPageCount(result.OutputData));
+
+        var meta = _pdfEngine.GetMetadata(result.OutputData);
+        Assert.True(string.IsNullOrEmpty(meta.Title));
+        Assert.True(string.IsNullOrEmpty(meta.Author));
+        Assert.True(string.IsNullOrEmpty(meta.Subject));
+        Assert.True(string.IsNullOrEmpty(meta.Keywords));
+
+        // Compliance proof: verify page 2 has ZERO extractable text while page 1 & 3 keep theirs
+        using var pigDoc = UglyToad.PdfPig.PdfDocument.Open(result.OutputData);
+        Assert.Contains("Confidential", pigDoc.GetPage(1).Text);
+        Assert.True(string.IsNullOrWhiteSpace(pigDoc.GetPage(2).Text), $"Expected page 2 text layer to be empty, got: {pigDoc.GetPage(2).Text}");
+        Assert.Contains("Confidential", pigDoc.GetPage(3).Text);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_RedactPdf_InvalidInputs_FailSafely()
+    {
+        var emptyDoc = await _pdfEngine.RedactPdfAsync(
+            new DocumentItem { FileName = "Empty.pdf", Data = Array.Empty<byte>() },
+            new PdfRedactOptions());
+        Assert.False(emptyDoc.Success);
+
+        var raw = CreateSamplePdf(1, "Test");
+        var noPages = await _pdfEngine.RedactPdfAsync(
+            new DocumentItem { FileName = "Doc.pdf", Data = raw, Size = raw.Length, PageCount = 1 },
+            new PdfRedactOptions());
+        Assert.False(noPages.Success);
+
+        var outOfRange = await _pdfEngine.RedactPdfAsync(
+            new DocumentItem { FileName = "Doc.pdf", Data = raw, Size = raw.Length, PageCount = 1 },
+            new PdfRedactOptions
+            {
+                FlattenedPages = new Dictionary<int, byte[]> { [99] = [1, 2, 3] }
+            });
+        Assert.False(outOfRange.Success);
+    }
 }

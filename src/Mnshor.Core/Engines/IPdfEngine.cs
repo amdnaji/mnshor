@@ -19,6 +19,7 @@ public interface IPdfEngine
     Task<ExecutionResult> WatermarkAsync(DocumentItem document, PdfWatermarkOptions options);
     Task<ExecutionResult> SignPdfAsync(DocumentItem document, PdfSignOptions options);
     Task<ExecutionResult> BlurPdfAsync(DocumentItem document, PdfBlurOptions options);
+    Task<ExecutionResult> RedactPdfAsync(DocumentItem document, PdfRedactOptions options);
     Task<ExecutionResult> AddPageNumbersAsync(
         DocumentItem document,
         PdfPageNumberOptions options,
