@@ -2608,3 +2608,160 @@ h1:focus {
     margin-top: 2px;
     accent-color: #B91C1C;
 }
+
+/* =========================================================
+   Crop PDF Multi-Page Scrollable Stage
+   ========================================================= */
+.crop-pages-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.5rem;
+    width: 100%;
+    padding: 0.5rem 0;
+}
+
+.crop-page-item {
+    width: 100%;
+    max-width: 740px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.crop-page-label {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+}
+
+.crop-stage-viewport {
+    position: relative;
+    overflow: hidden;
+    cursor: crosshair;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: pan-y;
+    width: 100%;
+    max-width: 100%;
+    min-height: 220px;
+    background: #FFFFFF;
+}
+
+.crop-radio-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.crop-radio-option {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.8rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.crop-radio-option:hover {
+    border-color: #93C5FD;
+}
+
+.crop-radio-option.active {
+    border-color: #2563EB;
+    background: #EFF6FF;
+    color: #1D4ED8;
+}
+
+.crop-radio-option input[type="radio"] {
+    accent-color: #2563EB;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    cursor: pointer;
+}
+
+.crop-stage-viewport .sign-page-canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    direction: ltr;
+    touch-action: none;
+    pointer-events: none;
+}
+
+.crop-selection-box {
+    position: absolute;
+    border: 2px solid #2563EB;
+    box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.52);
+    cursor: move;
+    z-index: 20;
+    box-sizing: border-box;
+    touch-action: none;
+}
+
+.crop-selection-box.is-dragging {
+    border-color: #3B82F6;
+}
+
+.crop-grid-line {
+    position: absolute;
+    pointer-events: none;
+    background: rgba(255, 255, 255, 0.55);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+
+.crop-selection-box.is-dragging .crop-grid-line,
+.crop-selection-box:hover .crop-grid-line {
+    opacity: 1;
+}
+
+.crop-grid-v1 { left: 33.333%; top: 0; bottom: 0; width: 1px; }
+.crop-grid-v2 { left: 66.666%; top: 0; bottom: 0; width: 1px; }
+.crop-grid-h1 { top: 33.333%; left: 0; right: 0; height: 1px; }
+.crop-grid-h2 { top: 66.666%; left: 0; right: 0; height: 1px; }
+
+.crop-handle {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    background: #FFFFFF;
+    border: 2.5px solid #2563EB;
+    border-radius: 3px;
+    z-index: 25;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+    touch-action: none;
+}
+
+.crop-handle-nw { top: -7px; left: -7px; cursor: nwse-resize; }
+.crop-handle-n  { top: -7px; left: calc(50% - 7px); cursor: ns-resize; }
+.crop-handle-ne { top: -7px; right: -7px; cursor: nesw-resize; }
+.crop-handle-e  { top: calc(50% - 7px); right: -7px; cursor: ew-resize; }
+.crop-handle-se { bottom: -7px; right: -7px; cursor: nwse-resize; }
+.crop-handle-s  { bottom: -7px; left: calc(50% - 7px); cursor: ns-resize; }
+.crop-handle-sw { bottom: -7px; left: -7px; cursor: nesw-resize; }
+.crop-handle-w  { top: calc(50% - 7px); left: -7px; cursor: ew-resize; }
+
+@media (pointer: coarse) {
+    .crop-handle {
+        width: 20px;
+        height: 20px;
+    }
+    .crop-handle-nw { top: -10px; left: -10px; }
+    .crop-handle-n  { top: -10px; left: calc(50% - 10px); }
+    .crop-handle-ne { top: -10px; right: -10px; }
+    .crop-handle-e  { top: calc(50% - 10px); right: -10px; }
+    .crop-handle-se { bottom: -10px; right: -10px; }
+    .crop-handle-s  { bottom: -10px; left: calc(50% - 10px); }
+    .crop-handle-sw { bottom: -10px; left: -10px; }
+    .crop-handle-w  { top: calc(50% - 10px); left: -10px; }
+}

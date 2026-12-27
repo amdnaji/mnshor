@@ -10,6 +10,7 @@ public interface IPdfEngine
     Task<ExecutionResult> BurstToZipAsync(DocumentItem document);
     Task<ExecutionResult> RotateAsync(DocumentItem document, int angleDegrees, string pageScope = "all", string? customRange = null);
     Task<ExecutionResult> RotatePagesAsync(DocumentItem document, IReadOnlyList<int> pageRotations);
+    Task<ExecutionResult> CropPdfAsync(DocumentItem document, PdfCropOptions options);
     Task<ExecutionResult> RemovePagesAsync(DocumentItem document, IReadOnlyCollection<int> pagesToRemove);
     Task<ExecutionResult> RemovePagesAsync(DocumentItem document, string rangeExpression);
     Task<ExecutionResult> ReorderPagesAsync(DocumentItem document, IReadOnlyList<int> pageOrder);

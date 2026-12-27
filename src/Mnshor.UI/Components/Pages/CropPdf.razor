@@ -1,0 +1,417 @@
+@page "/crop"
+@page "/crop-pdf"
+@using System.Globalization
+@inject LocalizationState Loc
+@inject IPdfEngine PdfEngine
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<PageTitle>@Loc["CropPdfTitle"] - @Loc["AppName"]</PageTitle>
+
+<a href="./" class="back-link">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
+        <line x1="19" y1="12" x2="5" y2="12"></line>
+        <polyline points="12 19 5 12 12 5"></polyline>
+    </svg>
+    <span>@Loc["BackToTools"]</span>
+</a>
+
+<div class="panel-card">
+    <div class="panel-header">
+        <div>
+            <h1 class="panel-title">@Loc["CropPdfTitle"]</h1>
+            <p class="panel-desc">@Loc["CropPdfDesc"]</p>
+        </div>
+    </div>
+
+    <FileUploadProgress State="uploadState" />
+
+    @if (selectedFile == null)
+    {
+        <label class="smart-dropzone" style="@(uploadState.IsUploading ? "display: none;" : "")">
+            <InputFile class="dropzone-input-overlay" OnChange="OnFileSelected" accept=".pdf" />
+            <div class="dropzone-icon" style="color: #2563EB; background: #EFF6FF;">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M6 2v14a2 2 0 0 0 2 2h14"></path>
+                    <path d="M18 22V8a2 2 0 0 0-2-2H2"></path>
+                </svg>
+            </div>
+            <div class="dropzone-text">@Loc["DragDropPrompt"]</div>
+            <div class="dropzone-subtext">@Loc["CropDropzoneSubtext"]</div>
+        </label>
+    }
+    else
+    {
+        <div id="crop-thumbs-hidden" style="display: none;"></div>
+
+        <div class="sign-workspace">
+            <!-- Left Main Stage: Scrollable Multi-Page PDF Workspace -->
+            <div class="watermark-main-stage">
+                <div class="file-item" style="margin-bottom: 0.85rem;">
+                    <div class="file-info">
+                        <div class="file-icon" style="color: #2563EB;">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M6 2v14a2 2 0 0 0 2 2h14"></path>
+                                <path d="M18 22V8a2 2 0 0 0-2-2H2"></path>
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="file-name">@selectedFile.FileName</div>
+                            <div class="file-meta-badges">
+                                <span class="file-badge">@selectedFile.FormattedSize</span>
+                                <span class="file-badge badge-accent">@selectedFile.PageCount @Loc["PagesCount"]</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="button" class="btn-lang" @onclick="ResetFileAsync" style="color: var(--danger); border-color: var(--danger-border); background: var(--danger-surface);">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                        <span>@Loc["Remove"]</span>
+                    </button>
+                </div>
+
+                <!-- Scrollable Vertical Stack of All PDF Pages -->
+                <div class="sign-stage-wrapper">
+                    <div id="crop-pages-list" class="crop-pages-stack">
+                        @for (int p = 1; p <= selectedFile.PageCount; p++)
+                        {
+                            int pageNum = p;
+                            var box = GetBoxForPage(pageNum);
+
+                            <div @key="pageNum" class="crop-page-item">
+                                <div class="sign-page-viewport crop-stage-viewport" data-crop-page="@pageNum">
+                                    <canvas dir="ltr" class="sign-page-canvas"></canvas>
+
+                                    @if (box != null)
+                                    {
+                                        <div class="crop-selection-box" style="@GetCropBoxStyle(box)">
+                                            <div class="crop-grid-line crop-grid-v1"></div>
+                                            <div class="crop-grid-line crop-grid-v2"></div>
+                                            <div class="crop-grid-line crop-grid-h1"></div>
+                                            <div class="crop-grid-line crop-grid-h2"></div>
+
+                                            <div class="crop-handle crop-handle-nw" data-handle="nw"></div>
+                                            <div class="crop-handle crop-handle-n" data-handle="n"></div>
+                                            <div class="crop-handle crop-handle-ne" data-handle="ne"></div>
+                                            <div class="crop-handle crop-handle-e" data-handle="e"></div>
+                                            <div class="crop-handle crop-handle-se" data-handle="se"></div>
+                                            <div class="crop-handle crop-handle-s" data-handle="s"></div>
+                                            <div class="crop-handle crop-handle-sw" data-handle="sw"></div>
+                                            <div class="crop-handle crop-handle-w" data-handle="w"></div>
+                                        </div>
+                                    }
+                                </div>
+                                <span class="crop-page-label">@Loc["Page"] @pageNum @Loc["Of"] @selectedFile.PageCount</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Sticky Sidebar: Clean iLovePDF-style Crop Panel -->
+            <aside class="watermark-sidebar">
+                <div class="watermark-sidebar-header" style="display: flex; justify-content: space-between; align-items: center;">
+                    <span>@Loc["CropToolkitTitle"]</span>
+                    <button type="button"
+                            class="btn-tool-action"
+                            style="padding: 0.25rem 0.65rem; font-size: 0.76rem;"
+                            disabled="@(!HasAnyCrop)"
+                            @onclick="ResetAllCrops">
+                        @Loc["CropResetLink"]
+                    </button>
+                </div>
+
+                <div class="watermark-sidebar-body" style="display: flex; flex-direction: column; gap: 1rem;">
+                    <p style="margin: 0; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.55;">
+                        @Loc["CropStageHint"]
+                    </p>
+
+                    <div class="wm-section" style="margin-bottom: 0;">
+                        <label class="wm-label">@Loc["CropPagesModeLabel"]</label>
+                        <div class="crop-radio-group" role="radiogroup">
+                            <label class="crop-radio-option @(scope == CropPageScope.AllPages ? "active" : "")">
+                                <input type="radio"
+                                       name="crop-scope"
+                                       checked="@(scope == CropPageScope.AllPages)"
+                                       @onchange="() => SetScope(CropPageScope.AllPages)" />
+                                <span>@Loc["CropScopeAll"]</span>
+                            </label>
+
+                            <label class="crop-radio-option @(scope == CropPageScope.CurrentPage ? "active" : "")">
+                                <input type="radio"
+                                       name="crop-scope"
+                                       checked="@(scope == CropPageScope.CurrentPage)"
+                                       @onchange="() => SetScope(CropPageScope.CurrentPage)" />
+                                <span>@Loc["CropScopeCurrent"]</span>
+                            </label>
+                        </div>
+
+                        @if (scope == CropPageScope.CurrentPage && perPageRegions.Count > 0)
+                        {
+                            <div style="margin-top: 0.5rem; font-size: 0.78rem; color: #1D4ED8; font-weight: 600;">
+                                @Loc["CropCustomPagesCount"] @perPageRegions.Count
+                            </div>
+                        }
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(errorMessage))
+                    {
+                        <div class="status-banner error">
+                            @errorMessage
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(successMessage))
+                    {
+                        <div class="status-banner success">
+                            @successMessage
+                        </div>
+                    }
+
+                    <button type="button"
+                            class="btn-primary-action"
+                            style="width: 100%; padding: 0.9rem 1rem; font-size: 1rem;"
+                            disabled="@(isProcessing || !HasAnyCrop)"
+                            @onclick="ApplyCropAndDownloadAsync">
+                        @if (isProcessing)
+                        {
+                            <span>@Loc["CropApplyingStatus"]</span>
+                        }
+                        else
+                        {
+                            <span>@Loc["CropApplyBtn"]</span>
+                        }
+                    </button>
+                </div>
+            </aside>
+        </div>
+    }
+</div>
+
+@code {
+    private DocumentItem? selectedFile;
+    private readonly FileUploadProgressState uploadState = new();
+
+    private CropPageScope scope = CropPageScope.AllPages;
+    private int lastEditedPage = 1;
+
+    private PdfCropRegion? sharedBox;
+    private readonly Dictionary<int, PdfCropRegion> perPageRegions = new();
+
+    private bool isProcessing;
+    private bool needsPdfInit;
+    private string? errorMessage;
+    private string? successMessage;
+    private DotNetObjectReference<CropPdf>? _dotNetRef;
+
+    private bool HasAnyCrop =>
+        scope == CropPageScope.AllPages
+            ? sharedBox != null
+            : perPageRegions.Count > 0;
+
+    private PdfCropRegion? GetBoxForPage(int pageNum)
+    {
+        if (scope == CropPageScope.AllPages)
+            return sharedBox;
+
+        return perPageRegions.TryGetValue(pageNum, out var box) ? box : null;
+    }
+
+    private static PdfCropRegion CloneBox(PdfCropRegion b) => new()
+    {
+        XPercent = b.XPercent,
+        YPercent = b.YPercent,
+        WidthPercent = b.WidthPercent,
+        HeightPercent = b.HeightPercent
+    };
+
+    private static string GetCropBoxStyle(PdfCropRegion b) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"left: {b.XPercent * 100.0:F3}%; top: {b.YPercent * 100.0:F3}%; width: {b.WidthPercent * 100.0:F3}%; height: {b.HeightPercent * 100.0:F3}%;");
+
+    protected override void OnInitialized()
+    {
+        Loc.OnChange += StateHasChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (needsPdfInit && selectedFile != null)
+        {
+            needsPdfInit = false;
+            try
+            {
+                _dotNetRef ??= DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("mnshor.initLazyPdfPreview", "crop-thumbs-hidden", selectedFile.Data);
+                await JS.InvokeVoidAsync("mnshor.initCropWorkspace", "crop-pages-list", _dotNetRef);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        errorMessage = null;
+        successMessage = null;
+        var file = e.File;
+        if (file == null) return;
+
+        try
+        {
+            var data = await BrowserFileReader.ReadWithProgressAsync(
+                file,
+                500L * 1024 * 1024,
+                uploadState,
+                () => InvokeAsync(StateHasChanged));
+            int pageCount = PdfEngine.GetPageCount(data);
+
+            selectedFile = new DocumentItem
+            {
+                FileName = file.Name,
+                Data = data,
+                Size = data.Length,
+                PageCount = pageCount
+            };
+
+            sharedBox = null;
+            perPageRegions.Clear();
+            lastEditedPage = 1;
+            scope = CropPageScope.AllPages;
+            needsPdfInit = true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            uploadState.Reset();
+        }
+    }
+
+    [JSInvokable]
+    public void OnCropBoxChanged(int pageNum, double x, double y, double w, double h)
+    {
+        var updated = new PdfCropRegion
+        {
+            XPercent = Math.Clamp(x, 0.0, 0.985),
+            YPercent = Math.Clamp(y, 0.0, 0.985),
+            WidthPercent = Math.Clamp(w, 0.015, 1.0),
+            HeightPercent = Math.Clamp(h, 0.015, 1.0)
+        };
+
+        lastEditedPage = pageNum;
+        if (scope == CropPageScope.CurrentPage)
+        {
+            perPageRegions[pageNum] = updated;
+        }
+        else
+        {
+            sharedBox = updated;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+        StateHasChanged();
+    }
+
+    private void SetScope(CropPageScope newScope)
+    {
+        if (scope == newScope) return;
+        scope = newScope;
+
+        if (scope == CropPageScope.CurrentPage && sharedBox != null && perPageRegions.Count == 0)
+        {
+            perPageRegions[lastEditedPage] = CloneBox(sharedBox);
+        }
+        else if (scope == CropPageScope.AllPages && sharedBox == null && perPageRegions.TryGetValue(lastEditedPage, out var existing))
+        {
+            sharedBox = CloneBox(existing);
+        }
+    }
+
+    private void ResetAllCrops()
+    {
+        sharedBox = null;
+        perPageRegions.Clear();
+        errorMessage = null;
+        successMessage = null;
+    }
+
+    private async Task ApplyCropAndDownloadAsync()
+    {
+        if (selectedFile == null || !HasAnyCrop) return;
+        isProcessing = true;
+        errorMessage = null;
+        successMessage = null;
+
+        try
+        {
+            var options = new PdfCropOptions
+            {
+                Region = sharedBox != null ? CloneBox(sharedBox) : new PdfCropRegion(),
+                Scope = scope,
+                CurrentPageNumber = lastEditedPage,
+                PageRegions = scope == CropPageScope.CurrentPage && perPageRegions.Count > 0
+                    ? perPageRegions.ToDictionary(k => k.Key, v => CloneBox(v.Value))
+                    : null
+            };
+
+            var result = await PdfEngine.CropPdfAsync(selectedFile, options);
+            if (!result.Success || result.OutputData == null)
+            {
+                errorMessage = result.ErrorMessage ?? "Crop failed.";
+                return;
+            }
+
+            await JS.InvokeVoidAsync("mnshor.downloadFileFromByteArray",
+                result.OutputFileName ?? "cropped.pdf",
+                result.ContentType ?? "application/pdf",
+                result.OutputData);
+
+            successMessage = $"{Loc["CropSuccessMsg"]} ({result.ElapsedMilliseconds} {Loc["Milliseconds"]})";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task ResetFileAsync()
+    {
+        selectedFile = null;
+        sharedBox = null;
+        perPageRegions.Clear();
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            await JS.InvokeVoidAsync("mnshor.disposeCropWorkspace", "crop-pages-list");
+            await JS.InvokeVoidAsync("mnshor.disposePdfPreview");
+        }
+        catch { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Loc.OnChange -= StateHasChanged;
+        try
+        {
+            await JS.InvokeVoidAsync("mnshor.disposeCropWorkspace", "crop-pages-list");
+            await JS.InvokeVoidAsync("mnshor.disposePdfPreview");
+        }
+        catch { }
+        _dotNetRef?.Dispose();
+    }
+}
