@@ -1805,4 +1805,234 @@ window.mnshor.clearAiVisionConfig = function () {
     } catch { }
 };
 
+// =========================================================
+// Crop PDF Multi-Page Scrollable Workspace (Lazy Render + Draw/Move/Resize)
+// =========================================================
+window.mnshor._cropWorkspaceState = {};
+
+window.mnshor.initCropWorkspace = function (containerId, dotNetRef) {
+    window.mnshor.disposeCropWorkspace(containerId);
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    const minSize = 0.015;
+    const renderedPages = new Set();
+    const renderingPages = new Set();
+
+    const renderPageCanvas = async (stage) => {
+        if (!window.mnshor._pdfDoc) return;
+        const pageNum = parseInt(stage.getAttribute('data-crop-page'), 10);
+        if (!pageNum || renderedPages.has(pageNum) || renderingPages.has(pageNum)) return;
+        const canvas = stage.querySelector('canvas.sign-page-canvas');
+        if (!canvas) return;
+
+        renderingPages.add(pageNum);
+        try {
+            const page = await window.mnshor._pdfDoc.getPage(pageNum);
+            const baseViewport = page.getViewport({ scale: 1.0 });
+            const targetWidth = 740;
+            const scale = targetWidth / baseViewport.width;
+            const viewport = page.getViewport({ scale });
+
+            canvas.dir = 'ltr';
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+
+            const ctx = canvas.getContext('2d');
+            ctx.direction = 'ltr';
+            await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+            renderedPages.add(pageNum);
+            stage.setAttribute('data-rendered', 'true');
+        } catch (err) {
+            console.warn('Error rendering crop page ' + pageNum + ':', err);
+        } finally {
+            renderingPages.delete(pageNum);
+        }
+    };
+
+    const observer = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+            if (entry.isIntersecting) {
+                renderPageCanvas(entry.target);
+                observer.unobserve(entry.target);
+            }
+        });
+    }, { root: null, rootMargin: '500px 0px', threshold: 0.01 });
+
+    container.querySelectorAll('.crop-stage-viewport[data-crop-page]').forEach(stage => {
+        observer.observe(stage);
+    });
+
+    let active = null; // { stage, pageNum, boxEl, isTempBox, mode, pointerId, startPos, startBox, box }
+
+    const getRelPos = (stage, clientX, clientY) => {
+        const rect = stage.getBoundingClientRect();
+        const w = Math.max(1, rect.width);
+        const h = Math.max(1, rect.height);
+        return {
+            x: Math.max(0, Math.min(1, (clientX - rect.left) / w)),
+            y: Math.max(0, Math.min(1, (clientY - rect.top) / h))
+        };
+    };
+
+    const applyBoxStyle = (el, b) => {
+        el.style.left = (b.x * 100).toFixed(3) + '%';
+        el.style.top = (b.y * 100).toFixed(3) + '%';
+        el.style.width = (b.w * 100).toFixed(3) + '%';
+        el.style.height = (b.h * 100).toFixed(3) + '%';
+    };
+
+    const readBoxFromDom = (boxEl) => ({
+        x: (parseFloat(boxEl.style.left) || 0) / 100,
+        y: (parseFloat(boxEl.style.top) || 0) / 100,
+        w: (parseFloat(boxEl.style.width) || 0) / 100,
+        h: (parseFloat(boxEl.style.height) || 0) / 100
+    });
+
+    const onPointerDown = (e) => {
+        if (e.button !== 0) return;
+        const stage = e.target && e.target.closest ? e.target.closest('.crop-stage-viewport[data-crop-page]') : null;
+        if (!stage) return;
+
+        const pageNum = parseInt(stage.getAttribute('data-crop-page'), 10);
+        if (!pageNum) return;
+
+        const handleEl = e.target.closest('.crop-handle');
+        const existingBox = stage.querySelector('.crop-selection-box');
+        const clickedInBox = existingBox && e.target.closest('.crop-selection-box') === existingBox;
+        const pos = getRelPos(stage, e.clientX, e.clientY);
+
+        let mode;
+        let boxEl = existingBox;
+        let isTempBox = false;
+        let startBox;
+
+        if (handleEl && handleEl.dataset && handleEl.dataset.handle && existingBox) {
+            mode = handleEl.dataset.handle;
+            startBox = readBoxFromDom(existingBox);
+        } else if (clickedInBox && existingBox) {
+            mode = 'move';
+            startBox = readBoxFromDom(existingBox);
+        } else {
+            mode = 'draw';
+            startBox = { x: pos.x, y: pos.y, w: 0, h: 0 };
+            if (!boxEl) {
+                boxEl = document.createElement('div');
+                boxEl.className = 'crop-selection-box is-dragging';
+                stage.appendChild(boxEl);
+                isTempBox = true;
+            }
+            applyBoxStyle(boxEl, startBox);
+        }
+
+        boxEl.classList.add('is-dragging');
+        active = {
+            stage,
+            pageNum,
+            boxEl,
+            isTempBox,
+            mode,
+            pointerId: e.pointerId,
+            startPos: pos,
+            startBox,
+            box: { ...startBox },
+            moved: false
+        };
+
+        if (stage.setPointerCapture) {
+            try { stage.setPointerCapture(e.pointerId); } catch { }
+        }
+        e.preventDefault();
+    };
+
+    const onPointerMove = (e) => {
+        if (!active || e.pointerId !== active.pointerId) return;
+        const pos = getRelPos(active.stage, e.clientX, e.clientY);
+        const dx = pos.x - active.startPos.x;
+        const dy = pos.y - active.startPos.y;
+        const sb = active.startBox;
+        active.moved = true;
+
+        if (active.mode === 'move') {
+            active.box = {
+                x: Math.max(0, Math.min(1 - sb.w, sb.x + dx)),
+                y: Math.max(0, Math.min(1 - sb.h, sb.y + dy)),
+                w: sb.w,
+                h: sb.h
+            };
+        } else if (active.mode === 'draw') {
+            const left = Math.min(active.startPos.x, pos.x);
+            const top = Math.min(active.startPos.y, pos.y);
+            const width = Math.abs(pos.x - active.startPos.x);
+            const height = Math.abs(pos.y - active.startPos.y);
+            active.box = { x: left, y: top, w: width, h: height };
+        } else {
+            let x1 = sb.x;
+            let y1 = sb.y;
+            let x2 = sb.x + sb.w;
+            let y2 = sb.y + sb.h;
+
+            if (active.mode.includes('w')) x1 = Math.max(0, Math.min(x2 - minSize, sb.x + dx));
+            if (active.mode.includes('e')) x2 = Math.min(1, Math.max(x1 + minSize, sb.x + sb.w + dx));
+            if (active.mode.includes('n')) y1 = Math.max(0, Math.min(y2 - minSize, sb.y + dy));
+            if (active.mode.includes('s')) y2 = Math.min(1, Math.max(y1 + minSize, sb.y + sb.h + dy));
+
+            active.box = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+        }
+
+        applyBoxStyle(active.boxEl, active.box);
+    };
+
+    const finishPointer = (e) => {
+        if (!active || (e && e.pointerId !== active.pointerId)) return;
+        const finished = active;
+        active = null;
+
+        if (finished.stage.releasePointerCapture) {
+            try { finished.stage.releasePointerCapture(finished.pointerId); } catch { }
+        }
+        finished.boxEl.classList.remove('is-dragging');
+
+        if (finished.isTempBox && finished.boxEl.parentNode) {
+            finished.boxEl.parentNode.removeChild(finished.boxEl);
+        }
+
+        if (finished.box.w >= minSize && finished.box.h >= minSize && dotNetRef) {
+            dotNetRef.invokeMethodAsync(
+                'OnCropBoxChanged',
+                finished.pageNum,
+                finished.box.x,
+                finished.box.y,
+                finished.box.w,
+                finished.box.h
+            ).catch(() => { });
+        } else if (!finished.isTempBox) {
+            // Restore previous box if accidental click outside didn't drag enough
+            applyBoxStyle(finished.boxEl, finished.startBox);
+        }
+    };
+
+    container.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', finishPointer);
+    window.addEventListener('pointercancel', finishPointer);
+
+    window.mnshor._cropWorkspaceState[containerId] = {
+        cleanup: () => {
+            observer.disconnect();
+            container.removeEventListener('pointerdown', onPointerDown);
+            window.removeEventListener('pointermove', onPointerMove);
+            window.removeEventListener('pointerup', finishPointer);
+            window.removeEventListener('pointercancel', finishPointer);
+        }
+    };
+};
+
+window.mnshor.disposeCropWorkspace = function (containerId) {
+    const state = window.mnshor._cropWorkspaceState[containerId];
+    if (!state) return;
+    if (state.cleanup) state.cleanup();
+    delete window.mnshor._cropWorkspaceState[containerId];
+};
+
 

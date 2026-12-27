@@ -2417,4 +2417,219 @@ End of report.
             });
         Assert.False(outOfRange.Success);
     }
+
+    [Fact]
+    public async Task FastPdfEngine_CropPdf_StandardRotation0_SetsExactCropBox()
+    {
+        using var srcDoc = new PdfDocument();
+        var p1 = srcDoc.AddPage();
+        p1.Width = XUnit.FromPoint(400);
+        p1.Height = XUnit.FromPoint(600);
+        using var ms = new MemoryStream();
+        srcDoc.Save(ms, false);
+        var raw = ms.ToArray();
+
+        var doc = new DocumentItem { FileName = "Sample.pdf", Data = raw, Size = raw.Length, PageCount = 1 };
+        var result = await _pdfEngine.CropPdfAsync(doc, new PdfCropOptions
+        {
+            Scope = CropPageScope.AllPages,
+            Region = new PdfCropRegion
+            {
+                XPercent = 0.10,
+                YPercent = 0.20,
+                WidthPercent = 0.50,
+                HeightPercent = 0.40
+            }
+        });
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.NotNull(result.OutputData);
+        Assert.Contains("_cropped_", result.OutputFileName);
+
+        using var outMs = new MemoryStream(result.OutputData, writable: false);
+        using var outDoc = PdfReader.Open(outMs, PdfDocumentOpenMode.Import);
+        var crop = outDoc.Pages[0].CropBox;
+        // X: [40, 240], Y (from bottom): [600*(1-0.6)=240, 600*(1-0.2)=480]
+        Assert.InRange(crop.X1, 39.9, 40.1);
+        Assert.InRange(crop.X2, 239.9, 240.1);
+        Assert.InRange(crop.Y1, 239.9, 240.1);
+        Assert.InRange(crop.Y2, 479.9, 480.1);
+        // MediaBox remains intact by default
+        Assert.InRange(outDoc.Pages[0].MediaBox.Width, 399.9, 400.1);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_CropPdf_RotatedPages_MapsVisualCoordinatesAccurately()
+    {
+        using var srcDoc = new PdfDocument();
+        foreach (int rot in new[] { 90, 180, 270 })
+        {
+            var p = srcDoc.AddPage();
+            p.Width = XUnit.FromPoint(400);
+            p.Height = XUnit.FromPoint(600);
+            p.Rotate = rot;
+        }
+        using var ms = new MemoryStream();
+        srcDoc.Save(ms, false);
+        var raw = ms.ToArray();
+
+        var doc = new DocumentItem { FileName = "Rotated.pdf", Data = raw, Size = raw.Length, PageCount = 3 };
+        var result = await _pdfEngine.CropPdfAsync(doc, new PdfCropOptions
+        {
+            Scope = CropPageScope.AllPages,
+            Region = new PdfCropRegion
+            {
+                XPercent = 0.10,
+                YPercent = 0.20,
+                WidthPercent = 0.50,
+                HeightPercent = 0.25
+            }
+        });
+
+        Assert.True(result.Success, result.ErrorMessage);
+        using var outMs = new MemoryStream(result.OutputData!, writable: false);
+        using var outDoc = PdfReader.Open(outMs, PdfDocumentOpenMode.Import);
+
+        // 90 deg: xPct along +Y (600), yPct along +X (400)
+        var c90 = outDoc.Pages[0].CropBox;
+        Assert.InRange(c90.Y1, 59.9, 60.1);
+        Assert.InRange(c90.Y2, 359.9, 360.1);
+        Assert.InRange(c90.X1, 79.9, 80.1);
+        Assert.InRange(c90.X2, 179.9, 180.1);
+
+        // 180 deg: xPct right-to-left (400), yPct bottom-to-top (600)
+        var c180 = outDoc.Pages[1].CropBox;
+        Assert.InRange(c180.X2, 359.9, 360.1);
+        Assert.InRange(c180.X1, 159.9, 160.1);
+        Assert.InRange(c180.Y1, 119.9, 120.1);
+        Assert.InRange(c180.Y2, 269.9, 270.1);
+
+        // 270 deg: xPct top-to-bottom along Y (600), yPct right-to-left along X (400)
+        var c270 = outDoc.Pages[2].CropBox;
+        Assert.InRange(c270.Y2, 539.9, 540.1);
+        Assert.InRange(c270.Y1, 239.9, 240.1);
+        Assert.InRange(c270.X2, 319.9, 320.1);
+        Assert.InRange(c270.X1, 219.9, 220.1);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_CropPdf_AlreadyCroppedPage_CropsRelativeToVisibleBox()
+    {
+        using var srcDoc = new PdfDocument();
+        var p = srcDoc.AddPage();
+        p.Width = XUnit.FromPoint(400);
+        p.Height = XUnit.FromPoint(400);
+        p.CropBox = new PdfRectangle(new XPoint(100, 100), new XPoint(300, 300)); // 200x200 visible box
+        using var ms = new MemoryStream();
+        srcDoc.Save(ms, false);
+        var raw = ms.ToArray();
+
+        var doc = new DocumentItem { FileName = "PreCropped.pdf", Data = raw, Size = raw.Length, PageCount = 1 };
+        var result = await _pdfEngine.CropPdfAsync(doc, new PdfCropOptions
+        {
+            Scope = CropPageScope.AllPages,
+            Region = new PdfCropRegion { XPercent = 0.25, YPercent = 0.25, WidthPercent = 0.50, HeightPercent = 0.50 }
+        });
+
+        Assert.True(result.Success, result.ErrorMessage);
+        using var outMs = new MemoryStream(result.OutputData!, writable: false);
+        using var outDoc = PdfReader.Open(outMs, PdfDocumentOpenMode.Import);
+        var crop = outDoc.Pages[0].CropBox;
+        // Relative to [100..300] x [100..300] -> [150..250] x [150..250]
+        Assert.InRange(crop.X1, 149.9, 150.1);
+        Assert.InRange(crop.X2, 249.9, 250.1);
+        Assert.InRange(crop.Y1, 149.9, 150.1);
+        Assert.InRange(crop.Y2, 249.9, 250.1);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_CropPdf_PageScopes_And_PerPageRegions_WorkAccurately()
+    {
+        var raw = CreateSamplePdf(4, "ScopeTest");
+        var doc = new DocumentItem { FileName = "Scope.pdf", Data = raw, Size = raw.Length, PageCount = 4 };
+
+        // Per-page regions on pages 1 and 3 only
+        var perPageRes = await _pdfEngine.CropPdfAsync(doc, new PdfCropOptions
+        {
+            Scope = CropPageScope.CurrentPage,
+            PageRegions = new Dictionary<int, PdfCropRegion>
+            {
+                [1] = new() { XPercent = 0.1, YPercent = 0.1, WidthPercent = 0.8, HeightPercent = 0.8 },
+                [3] = new() { XPercent = 0.2, YPercent = 0.2, WidthPercent = 0.6, HeightPercent = 0.6 }
+            }
+        });
+
+        Assert.True(perPageRes.Success, perPageRes.ErrorMessage);
+        using var ms1 = new MemoryStream(perPageRes.OutputData!, writable: false);
+        using var out1 = PdfReader.Open(ms1, PdfDocumentOpenMode.Import);
+        Assert.True(out1.Pages[0].CropBox.Width < out1.Pages[1].MediaBox.Width);
+        Assert.True(out1.Pages[1].CropBox.IsZero || Math.Abs(out1.Pages[1].CropBox.Width - out1.Pages[1].MediaBox.Width) < 0.1);
+        Assert.True(out1.Pages[2].CropBox.Width < out1.Pages[0].CropBox.Width);
+
+        // Odd pages only
+        var oddRes = await _pdfEngine.CropPdfAsync(doc, new PdfCropOptions
+        {
+            Scope = CropPageScope.OddPages,
+            Region = new PdfCropRegion { XPercent = 0.1, YPercent = 0.1, WidthPercent = 0.5, HeightPercent = 0.5 }
+        });
+        Assert.True(oddRes.Success, oddRes.ErrorMessage);
+        using var ms2 = new MemoryStream(oddRes.OutputData!, writable: false);
+        using var out2 = PdfReader.Open(ms2, PdfDocumentOpenMode.Import);
+        Assert.True(out2.Pages[0].CropBox.Width < out2.Pages[0].MediaBox.Width);
+        Assert.True(out2.Pages[1].CropBox.IsZero || Math.Abs(out2.Pages[1].CropBox.Width - out2.Pages[1].MediaBox.Width) < 0.1);
+        Assert.True(out2.Pages[2].CropBox.Width < out2.Pages[2].MediaBox.Width);
+        Assert.True(out2.Pages[3].CropBox.IsZero || Math.Abs(out2.Pages[3].CropBox.Width - out2.Pages[3].MediaBox.Width) < 0.1);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_CropPdf_UpdateMediaBox_And_ResetToMediaBox()
+    {
+        var raw = CreateSamplePdf(1, "MediaReset");
+        var doc = new DocumentItem { FileName = "Media.pdf", Data = raw, Size = raw.Length, PageCount = 1 };
+
+        var cropped = await _pdfEngine.CropPdfAsync(doc, new PdfCropOptions
+        {
+            Scope = CropPageScope.AllPages,
+            UpdateMediaBox = true,
+            Region = new PdfCropRegion { XPercent = 0.1, YPercent = 0.1, WidthPercent = 0.5, HeightPercent = 0.5 }
+        });
+        Assert.True(cropped.Success, cropped.ErrorMessage);
+
+        using (var ms = new MemoryStream(cropped.OutputData!, writable: false))
+        using (var outDoc = PdfReader.Open(ms, PdfDocumentOpenMode.Import))
+        {
+            Assert.InRange(Math.Abs(outDoc.Pages[0].MediaBox.Width - outDoc.Pages[0].CropBox.Width), 0, 0.1);
+        }
+
+        // Now test ResetToMediaBox on a non-MediaBox-updated crop
+        var softCropped = await _pdfEngine.CropPdfAsync(doc, new PdfCropOptions
+        {
+            Scope = CropPageScope.AllPages,
+            UpdateMediaBox = false,
+            Region = new PdfCropRegion { XPercent = 0.2, YPercent = 0.2, WidthPercent = 0.5, HeightPercent = 0.5 }
+        });
+        Assert.True(softCropped.Success);
+
+        var reset = await _pdfEngine.CropPdfAsync(
+            new DocumentItem { FileName = "Soft.pdf", Data = softCropped.OutputData!, Size = softCropped.OutputData!.Length, PageCount = 1 },
+            new PdfCropOptions { Scope = CropPageScope.AllPages, ResetToMediaBox = true });
+        Assert.True(reset.Success, reset.ErrorMessage);
+
+        using var msReset = new MemoryStream(reset.OutputData!, writable: false);
+        using var resetDoc = PdfReader.Open(msReset, PdfDocumentOpenMode.Import);
+        Assert.InRange(Math.Abs(resetDoc.Pages[0].CropBox.Width - resetDoc.Pages[0].MediaBox.Width), 0, 0.1);
+    }
+
+    [Fact]
+    public async Task FastPdfEngine_CropPdf_InvalidInputs_FailSafely()
+    {
+        var empty = await _pdfEngine.CropPdfAsync(new DocumentItem { FileName = "Empty.pdf", Data = [] }, new PdfCropOptions());
+        Assert.False(empty.Success);
+
+        var raw = CreateSamplePdf(1, "One");
+        var badRange = await _pdfEngine.CropPdfAsync(
+            new DocumentItem { FileName = "One.pdf", Data = raw, Size = raw.Length, PageCount = 1 },
+            new PdfCropOptions { Scope = CropPageScope.CustomRange, CustomRange = "99" });
+        Assert.False(badRange.Success);
+    }
 }

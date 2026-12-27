@@ -2525,4 +2525,216 @@ public class FastPdfEngine : IPdfEngine
             }
         });
     }
+
+    public Task<ExecutionResult> CropPdfAsync(DocumentItem document, PdfCropOptions options)
+    {
+        return Task.Run(() =>
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                if (document?.Data == null || document.Data.Length == 0)
+                {
+                    sw.Stop();
+                    return ExecutionResult.Fail("Source PDF is empty.", sw.ElapsedMilliseconds);
+                }
+
+                if (options == null)
+                {
+                    sw.Stop();
+                    return ExecutionResult.Fail("Crop options are required.", sw.ElapsedMilliseconds);
+                }
+
+                using var inMs = new MemoryStream(document.Data, writable: false);
+                using var doc = PdfReader.Open(inMs, PdfDocumentOpenMode.Modify);
+                doc.Options.FlateEncodeMode = PdfFlateEncodeMode.BestCompression;
+
+                int pageCount = doc.PageCount;
+                if (pageCount == 0)
+                {
+                    sw.Stop();
+                    return ExecutionResult.Fail("Document contains no pages.", sw.ElapsedMilliseconds);
+                }
+
+                var pageTargets = new Dictionary<int, PdfCropRegion>();
+
+                if (options.Scope == CropPageScope.CurrentPage &&
+                    options.PageRegions != null &&
+                    options.PageRegions.Count > 0)
+                {
+                    foreach (var kvp in options.PageRegions)
+                    {
+                        if (kvp.Key >= 1 && kvp.Key <= pageCount && kvp.Value != null)
+                        {
+                            pageTargets[kvp.Key] = kvp.Value;
+                        }
+                    }
+                }
+                else
+                {
+                    var targetIndices = ResolveCropTargetPages(options, pageCount);
+                    foreach (int p in targetIndices)
+                    {
+                        pageTargets[p] = options.Region ?? new PdfCropRegion();
+                    }
+                }
+
+                if (pageTargets.Count == 0)
+                {
+                    sw.Stop();
+                    return ExecutionResult.Fail("No valid pages matched the selected crop scope.", sw.ElapsedMilliseconds);
+                }
+
+                int modifiedPages = 0;
+                foreach (var (pageNum, region) in pageTargets)
+                {
+                    var page = doc.Pages[pageNum - 1];
+                    var media = page.MediaBox;
+
+                    if (options.ResetToMediaBox)
+                    {
+                        page.CropBox = media;
+                        modifiedPages++;
+                        continue;
+                    }
+
+                    var cropRect = ComputeCroppedRectangle(page, region);
+                    if (cropRect.Width < 5.0 || cropRect.Height < 5.0)
+                    {
+                        sw.Stop();
+                        return ExecutionResult.Fail($"Crop region on page {pageNum} is too small.", sw.ElapsedMilliseconds);
+                    }
+
+                    page.CropBox = cropRect;
+                    if (options.UpdateMediaBox)
+                    {
+                        page.MediaBox = cropRect;
+                    }
+
+                    modifiedPages++;
+                }
+
+                using var outMs = new MemoryStream();
+                doc.Save(outMs, false);
+                var resultBytes = outMs.ToArray();
+
+                sw.Stop();
+                string baseName = Path.GetFileNameWithoutExtension(
+                    string.IsNullOrWhiteSpace(document.FileName) ? "Document.pdf" : document.FileName);
+                string fileName = $"{baseName}_cropped_{DateTime.Now:yyyyMMdd_HHmmss}.pdf";
+                string summary = $"Cropped {modifiedPages} of {pageCount} page(s) in {sw.ElapsedMilliseconds} ms";
+
+                return ExecutionResult.Ok(resultBytes, fileName, summary, sw.ElapsedMilliseconds, "application/pdf");
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                return ExecutionResult.Fail($"Crop PDF error: {ex.Message}", sw.ElapsedMilliseconds);
+            }
+        });
+    }
+
+    private static List<int> ResolveCropTargetPages(PdfCropOptions options, int totalPages)
+    {
+        switch (options.Scope)
+        {
+            case CropPageScope.AllPages:
+                return Enumerable.Range(1, totalPages).ToList();
+
+            case CropPageScope.CurrentPage:
+                if (options.CurrentPageNumber >= 1 && options.CurrentPageNumber <= totalPages)
+                    return [options.CurrentPageNumber];
+                return [];
+
+            case CropPageScope.OddPages:
+                return Enumerable.Range(1, totalPages).Where(p => (p % 2) == 1).ToList();
+
+            case CropPageScope.EvenPages:
+                return Enumerable.Range(1, totalPages).Where(p => (p % 2) == 0).ToList();
+
+            case CropPageScope.CustomRange:
+                return ParsePageRange(options.CustomRange ?? string.Empty, totalPages);
+
+            default:
+                return [];
+        }
+    }
+
+    private static PdfRectangle ComputeCroppedRectangle(PdfPage page, PdfCropRegion region)
+    {
+        var media = page.MediaBox;
+        var currentCrop = page.CropBox;
+
+        // Effective visible box before this crop (PDF.js renders CropBox if present, else MediaBox)
+        double vx1 = media.X1;
+        double vy1 = media.Y1;
+        double vx2 = media.X2;
+        double vy2 = media.Y2;
+
+        if (!currentCrop.IsZero && currentCrop.Width > 5.0 && currentCrop.Height > 5.0)
+        {
+            double cx1 = Math.Clamp(currentCrop.X1, media.X1, media.X2);
+            double cy1 = Math.Clamp(currentCrop.Y1, media.Y1, media.Y2);
+            double cx2 = Math.Clamp(currentCrop.X2, media.X1, media.X2);
+            double cy2 = Math.Clamp(currentCrop.Y2, media.Y1, media.Y2);
+            if (cx2 - cx1 > 5.0 && cy2 - cy1 > 5.0)
+            {
+                vx1 = cx1;
+                vy1 = cy1;
+                vx2 = cx2;
+                vy2 = cy2;
+            }
+        }
+
+        double vw = vx2 - vx1;
+        double vh = vy2 - vy1;
+
+        double xPct = Math.Clamp(region.XPercent, 0.0, 0.99);
+        double yPct = Math.Clamp(region.YPercent, 0.0, 0.99);
+        double wPct = Math.Clamp(region.WidthPercent, 0.01, 1.0 - xPct);
+        double hPct = Math.Clamp(region.HeightPercent, 0.01, 1.0 - yPct);
+
+        int rotate = ((page.Rotate % 360) + 360) % 360;
+        double llx, lly, urx, ury;
+
+        switch (rotate)
+        {
+            case 90:
+                lly = vy1 + xPct * vh;
+                ury = vy1 + (xPct + wPct) * vh;
+                llx = vx1 + yPct * vw;
+                urx = vx1 + (yPct + hPct) * vw;
+                break;
+
+            case 180:
+                urx = vx2 - xPct * vw;
+                llx = vx2 - (xPct + wPct) * vw;
+                lly = vy1 + yPct * vh;
+                ury = vy1 + (yPct + hPct) * vh;
+                break;
+
+            case 270:
+                ury = vy2 - xPct * vh;
+                lly = vy2 - (xPct + wPct) * vh;
+                urx = vx2 - yPct * vw;
+                llx = vx2 - (yPct + hPct) * vw;
+                break;
+
+            default: // 0
+                llx = vx1 + xPct * vw;
+                urx = vx1 + (xPct + wPct) * vw;
+                ury = vy2 - yPct * vh;
+                lly = vy2 - (yPct + hPct) * vh;
+                break;
+        }
+
+        llx = Math.Clamp(llx, media.X1, media.X2);
+        urx = Math.Clamp(urx, media.X1, media.X2);
+        lly = Math.Clamp(lly, media.Y1, media.Y2);
+        ury = Math.Clamp(ury, media.Y1, media.Y2);
+
+        return new PdfRectangle(
+            new XPoint(Math.Min(llx, urx), Math.Min(lly, ury)),
+            new XPoint(Math.Max(llx, urx), Math.Max(lly, ury)));
+    }
 }
