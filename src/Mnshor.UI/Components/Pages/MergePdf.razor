@@ -1,6 +1,8 @@
 @page "/merge"
 @inject LocalizationState Loc
 @inject IPdfEngine PdfEngine
+@inject IFileSaveService FileSaver
+@inject IIncomingFileService IncomingFiles
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -176,6 +178,20 @@
     protected override void OnInitialized()
     {
         Loc.OnChange += StateHasChanged;
+
+        var incoming = IncomingFiles.ConsumePendingFile();
+        if (incoming != null && incoming.Data.Length > 0)
+        {
+            int pages = PdfEngine.GetPageCount(incoming.Data);
+            files.Add(new DocumentItem
+            {
+                FileName = incoming.FileName,
+                ContentType = "application/pdf",
+                Size = incoming.Data.Length,
+                PageCount = pages,
+                Data = incoming.Data
+            });
+        }
     }
 
     private readonly FileUploadProgressState uploadState = new();
@@ -307,7 +323,7 @@
 
     private async Task DownloadResult(ExecutionResult result)
     {
-        await JS.InvokeVoidAsync("mnshor.downloadFileFromByteArray", result.OutputFileName, result.ContentType, result.OutputData);
+        await FileSaver.SaveFileAsync(result.OutputFileName, result.ContentType, result.OutputData);
     }
 
     public void Dispose()

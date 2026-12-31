@@ -1,0 +1,422 @@
+@page "/viewer"
+@page "/pdf-viewer"
+@inject LocalizationState Loc
+@inject IPdfEngine PdfEngine
+@inject IIncomingFileService IncomingFiles
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<PageTitle>@(Loc.IsRtl ? "عارض PDF - مَنشُور" : "PDF Viewer - Mnshor")</PageTitle>
+
+<div class="tool-header">
+    <a href="./" class="back-link">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="@(Loc.IsRtl ? "transform: rotate(180deg);" : "")">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+        </svg>
+        <span>@Loc["BackToHome"]</span>
+    </a>
+    <h1 class="tool-page-title">@(Loc.IsRtl ? "عارض PDF" : "PDF Viewer")</h1>
+    <p class="tool-page-subtitle">
+        @(Loc.IsRtl
+            ? "افتح أي ملف PDF محلياً مع تكبير وتنقل سريع ثم وقّعه أو قسّمه أو ادمجه مباشرة."
+            : "Open any PDF locally with fast zoom and page navigation, then sign, split, or merge directly.")
+    </p>
+</div>
+
+@if (selectedFile == null)
+{
+    <div class="upload-zone" style="position: relative; overflow: hidden;">
+        <InputFile OnChange="OnFileSelected" accept=".pdf,application/pdf"
+                   style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;" />
+        <div class="upload-icon">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <path d="M9 15h6"></path>
+                <path d="M9 11h6"></path>
+            </svg>
+        </div>
+        <h3 class="upload-title">@(Loc.IsRtl ? "اختر ملف PDF لعرضه" : "Select a PDF file to view")</h3>
+        <p class="upload-hint">@(Loc.IsRtl ? "100% محلي على جهازك · بدون رفع للإنترنت" : "100% local on your device · Zero uploads")</p>
+    </div>
+
+    <FileUploadProgress State="uploadState" />
+}
+else
+{
+    <div class="viewer-shell">
+        <div class="viewer-toolbar">
+            <div class="viewer-file-info" title="@selectedFile.FileName">
+                <strong>@selectedFile.FileName</strong>
+                <span>@BrowserFileReader.FormatBytes(selectedFile.Size)</span>
+            </div>
+            <button type="button" class="btn-secondary btn-sm" @onclick="ResetFileAsync">
+                @(Loc.IsRtl ? "ملف آخر" : "Change")
+            </button>
+        </div>
+
+        <div class="viewer-controls">
+            <div class="viewer-nav-group">
+                <button type="button" class="btn-secondary btn-sm" disabled="@(currentPage <= 1 || isRendering)" @onclick="PrevPageAsync" aria-label="Previous page">
+                    @(Loc.IsRtl ? "›" : "‹")
+                </button>
+                <span class="viewer-page-indicator">
+                    @currentPage / @pageCount
+                </span>
+                <button type="button" class="btn-secondary btn-sm" disabled="@(currentPage >= pageCount || isRendering)" @onclick="NextPageAsync" aria-label="Next page">
+                    @(Loc.IsRtl ? "‹" : "›")
+                </button>
+            </div>
+
+            <div class="viewer-nav-group">
+                <button type="button" class="btn-secondary btn-sm" disabled="@(zoomScale <= 0.6 || isRendering)" @onclick="ZoomOutAsync" aria-label="Zoom out">−</button>
+                <span class="viewer-zoom-label">@($"{Math.Round(zoomScale * 100)}%")</span>
+                <button type="button" class="btn-secondary btn-sm" disabled="@(zoomScale >= 2.5 || isRendering)" @onclick="ZoomInAsync" aria-label="Zoom in">+</button>
+                <button type="button" class="btn-secondary btn-sm" disabled="@isRendering" @onclick="ResetZoomAsync">
+                    @(Loc.IsRtl ? "ملاءمة" : "Fit")
+                </button>
+            </div>
+        </div>
+
+        <div class="viewer-stage">
+            @if (isRendering)
+            {
+                <div class="viewer-loading">@(Loc.IsRtl ? "جاري العرض..." : "Rendering...")</div>
+            }
+            <canvas id="mnshor-viewer-canvas" class="viewer-canvas"></canvas>
+        </div>
+
+        <div class="viewer-quick-actions">
+            <button type="button" class="btn-primary viewer-action-btn" @onclick='() => SendToTool("sign")'>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 20h9"></path>
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                </svg>
+                <span>@(Loc.IsRtl ? "توقيع" : "Sign")</span>
+            </button>
+            <button type="button" class="btn-secondary viewer-action-btn" @onclick='() => SendToTool("split")'>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="6" cy="6" r="3"></circle>
+                    <circle cx="6" cy="18" r="3"></circle>
+                    <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
+                    <line x1="14.47" y1="14.48" x2="20" y2="20"></line>
+                </svg>
+                <span>@(Loc.IsRtl ? "تقسيم" : "Split")</span>
+            </button>
+            <button type="button" class="btn-secondary viewer-action-btn" @onclick='() => SendToTool("merge")'>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <line x1="12" y1="18" x2="12" y2="12"></line>
+                    <line x1="9" y1="15" x2="15" y2="15"></line>
+                </svg>
+                <span>@(Loc.IsRtl ? "دمج" : "Merge")</span>
+            </button>
+        </div>
+    </div>
+}
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert-error" style="margin-top: 1rem;">@errorMessage</div>
+}
+
+<style>
+    .viewer-shell {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+        margin-bottom: 1rem;
+    }
+    .viewer-toolbar, .viewer-controls {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        background: var(--bg-surface, rgba(15, 23, 42, 0.7));
+        border: 1px solid var(--border-color, rgba(148, 163, 184, 0.2));
+        border-radius: 12px;
+        padding: 0.65rem 0.85rem;
+    }
+    .viewer-file-info {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        flex: 1;
+    }
+    .viewer-file-info strong {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 0.92rem;
+    }
+    .viewer-file-info span {
+        font-size: 0.78rem;
+        color: var(--text-muted, #94a3b8);
+    }
+    .viewer-nav-group {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+    }
+    .viewer-page-indicator, .viewer-zoom-label {
+        font-size: 0.88rem;
+        font-weight: 600;
+        min-width: 3.2rem;
+        text-align: center;
+    }
+    .viewer-stage {
+        position: relative;
+        overflow: auto;
+        -webkit-overflow-scrolling: touch;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        background: rgba(2, 6, 23, 0.55);
+        border: 1px solid var(--border-color, rgba(148, 163, 184, 0.2));
+        border-radius: 12px;
+        padding: 0.75rem;
+        min-height: 55vh;
+        max-height: 70vh;
+    }
+    .viewer-canvas {
+        border-radius: 6px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        background: #fff;
+        display: block;
+    }
+    .viewer-loading {
+        position: absolute;
+        top: 0.75rem;
+        padding: 0.35rem 0.85rem;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.88);
+        color: #f8fafc;
+        font-size: 0.8rem;
+        z-index: 2;
+    }
+    .viewer-quick-actions {
+        position: sticky;
+        bottom: 0.5rem;
+        display: grid;
+        grid-template-columns: 1.2fr 1fr 1fr;
+        gap: 0.5rem;
+        padding: 0.5rem;
+        background: rgba(11, 17, 32, 0.92);
+        backdrop-filter: blur(8px);
+        border: 1px solid var(--border-color, rgba(148, 163, 184, 0.25));
+        border-radius: 14px;
+        z-index: 10;
+    }
+    .viewer-action-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.4rem;
+        padding: 0.7rem 0.5rem;
+        font-size: 0.9rem;
+        border-radius: 10px;
+    }
+</style>
+
+@code {
+    private DocumentItem? selectedFile;
+    private int pageCount;
+    private int currentPage = 1;
+    private double zoomScale = 1.0;
+    private bool isRendering;
+    private bool shouldOpenInJs;
+    private string? errorMessage;
+    private readonly FileUploadProgressState uploadState = new();
+
+    protected override void OnInitialized()
+    {
+        Loc.OnChange += StateHasChanged;
+        IncomingFiles.FileReceived += OnIncomingFileReceived;
+
+        TryLoadIncomingFile();
+    }
+
+    private void OnIncomingFileReceived()
+    {
+        _ = InvokeAsync(() =>
+        {
+            TryLoadIncomingFile();
+            StateHasChanged();
+        });
+    }
+
+    private void TryLoadIncomingFile()
+    {
+        var incoming = IncomingFiles.ConsumePendingFile();
+        if (incoming == null || incoming.Data.Length == 0)
+            return;
+
+        LoadBytes(incoming.FileName, incoming.Data);
+    }
+
+    private void LoadBytes(string fileName, byte[] data)
+    {
+        errorMessage = null;
+        int pages = PdfEngine.GetPageCount(data);
+        if (pages <= 0)
+        {
+            errorMessage = Loc.IsRtl
+                ? "تعذر قراءة صفحات ملف PDF."
+                : "Could not read pages from the selected PDF file.";
+            return;
+        }
+
+        selectedFile = new DocumentItem
+        {
+            FileName = fileName,
+            ContentType = "application/pdf",
+            Size = data.Length,
+            PageCount = pages,
+            Data = data
+        };
+        pageCount = pages;
+        currentPage = 1;
+        zoomScale = 1.0;
+        shouldOpenInJs = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (shouldOpenInJs && selectedFile != null)
+        {
+            shouldOpenInJs = false;
+            await OpenAndRenderCurrentPageAsync();
+        }
+    }
+
+    private async Task OnFileSelected(InputFileChangeEventArgs e)
+    {
+        errorMessage = null;
+        var file = e.File;
+        if (!file.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            errorMessage = Loc.IsRtl ? "الرجاء اختيار ملف PDF صالح." : "Please select a valid PDF file.";
+            return;
+        }
+
+        try
+        {
+            var data = await BrowserFileReader.ReadWithProgressAsync(
+                file,
+                maxAllowedSize: 500 * 1024 * 1024,
+                uploadState,
+                () => InvokeAsync(StateHasChanged));
+
+            LoadBytes(file.Name, data);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            uploadState.Reset();
+            StateHasChanged();
+        }
+    }
+
+    private async Task OpenAndRenderCurrentPageAsync()
+    {
+        if (selectedFile == null) return;
+        isRendering = true;
+        StateHasChanged();
+        try
+        {
+            var jsPages = await JS.InvokeAsync<int>("mnshor.openPdfForViewer", selectedFile.Data);
+            if (jsPages > 0) pageCount = jsPages;
+            await JS.InvokeAsync<bool>("mnshor.renderViewerPage", "mnshor-viewer-canvas", currentPage, zoomScale);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isRendering = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RenderCurrentPageAsync()
+    {
+        if (selectedFile == null) return;
+        isRendering = true;
+        StateHasChanged();
+        try
+        {
+            await JS.InvokeAsync<bool>("mnshor.renderViewerPage", "mnshor-viewer-canvas", currentPage, zoomScale);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isRendering = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task PrevPageAsync()
+    {
+        if (currentPage <= 1) return;
+        currentPage--;
+        await RenderCurrentPageAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (currentPage >= pageCount) return;
+        currentPage++;
+        await RenderCurrentPageAsync();
+    }
+
+    private async Task ZoomInAsync()
+    {
+        zoomScale = Math.Min(2.5, Math.Round(zoomScale + 0.25, 2));
+        await RenderCurrentPageAsync();
+    }
+
+    private async Task ZoomOutAsync()
+    {
+        zoomScale = Math.Max(0.5, Math.Round(zoomScale - 0.25, 2));
+        await RenderCurrentPageAsync();
+    }
+
+    private async Task ResetZoomAsync()
+    {
+        zoomScale = 1.0;
+        await RenderCurrentPageAsync();
+    }
+
+    private void SendToTool(string route)
+    {
+        if (selectedFile == null) return;
+        IncomingFiles.SetPendingFile(selectedFile.FileName, selectedFile.Data);
+        Nav.NavigateTo(route);
+    }
+
+    private async Task ResetFileAsync()
+    {
+        selectedFile = null;
+        pageCount = 0;
+        currentPage = 1;
+        errorMessage = null;
+        try { await JS.InvokeVoidAsync("mnshor.closePdfForViewer"); } catch { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Loc.OnChange -= StateHasChanged;
+        IncomingFiles.FileReceived -= OnIncomingFileReceived;
+        try { await JS.InvokeVoidAsync("mnshor.closePdfForViewer"); } catch { }
+    }
+}

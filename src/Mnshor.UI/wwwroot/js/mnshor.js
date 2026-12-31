@@ -2035,4 +2035,69 @@ window.mnshor.disposeCropWorkspace = function (containerId) {
     delete window.mnshor._cropWorkspaceState[containerId];
 };
 
+// ============================================================================
+// Dedicated Touch-Friendly PDF Viewer (Mobile & Desktop)
+// ============================================================================
+window.mnshor._viewerPdfTask = null;
+window.mnshor._viewerPdfDoc = null;
+
+window.mnshor.openPdfForViewer = async function (byteArray) {
+    await window.mnshor._ensurePdfJsReady();
+    await window.mnshor.closePdfForViewer();
+
+    const dataCopy = new Uint8Array(byteArray);
+    const loadingTask = window.pdfjsLib.getDocument({
+        data: dataCopy,
+        wasmUrl: window.mnshor.pdfWasmUrl,
+        isEvalSupported: false
+    });
+    window.mnshor._viewerPdfTask = loadingTask;
+    const pdfDoc = await loadingTask.promise;
+    window.mnshor._viewerPdfDoc = pdfDoc;
+    return pdfDoc.numPages;
+};
+
+window.mnshor.renderViewerPage = async function (canvasId, pageNum, zoomScale) {
+    const pdfDoc = window.mnshor._viewerPdfDoc;
+    if (!pdfDoc) return false;
+
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return false;
+
+    const safePage = Math.max(1, Math.min(pageNum, pdfDoc.numPages));
+    const page = await pdfDoc.getPage(safePage);
+
+    const parent = canvas.parentElement;
+    const containerWidth = parent && parent.clientWidth > 40 ? parent.clientWidth - 24 : 360;
+    const unscaledViewport = page.getViewport({ scale: 1 });
+    const fitScale = containerWidth / unscaledViewport.width;
+    const cssScale = Math.max(0.4, Math.min(3.0, fitScale * (zoomScale || 1)));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
+    const viewport = page.getViewport({ scale: cssScale * dpr });
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    canvas.style.width = `${Math.floor(unscaledViewport.width * cssScale)}px`;
+    canvas.style.height = `${Math.floor(unscaledViewport.height * cssScale)}px`;
+
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    return true;
+};
+
+window.mnshor.closePdfForViewer = async function () {
+    if (window.mnshor._viewerPdfDoc) {
+        try { await window.mnshor._viewerPdfDoc.destroy(); } catch { }
+        window.mnshor._viewerPdfDoc = null;
+    }
+    if (window.mnshor._viewerPdfTask) {
+        try { await window.mnshor._viewerPdfTask.destroy(); } catch { }
+        window.mnshor._viewerPdfTask = null;
+    }
+};
+
+
 

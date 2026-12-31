@@ -4,6 +4,8 @@
 @inject LocalizationState Loc
 @inject IPdfEngine PdfEngine
 @inject OsFontService FontService
+@inject IFileSaveService FileSaver
+@inject IIncomingFileService IncomingFiles
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -739,6 +741,40 @@
         allInstalledOsFonts = FontService.GetInstalledFontFamilies();
 
         InitializeDefaultSignerIdentity();
+
+        var incoming = IncomingFiles.ConsumePendingFile();
+        if (incoming != null && incoming.Data.Length > 0)
+        {
+            LoadPdfBytes(incoming.FileName, incoming.Data);
+        }
+    }
+
+    private void LoadPdfBytes(string fileName, byte[] data)
+    {
+        int pages = PdfEngine.GetPageCount(data);
+        if (pages <= 0)
+        {
+            errorMessage = "Could not read pages from the selected PDF file.";
+            return;
+        }
+
+        selectedFile = new DocumentItem
+        {
+            FileName = fileName,
+            ContentType = "application/pdf",
+            Size = data.Length,
+            Data = data,
+            PageCount = pages
+        };
+
+        activePageNum = 1;
+        jumpPageInput = 1;
+        signOptions.Fields.Clear();
+        selectedField = null;
+
+        AddFieldToActivePage(SignFieldType.Signature);
+        isSignatureModalOpen = true;
+        shouldInitPdfStage = true;
     }
 
     private void InitializeDefaultSignerIdentity()
@@ -1432,7 +1468,7 @@
 
     private async Task DownloadResultAsync(ExecutionResult result)
     {
-        await JS.InvokeVoidAsync("mnshor.downloadFileFromByteArray", result.OutputFileName, result.ContentType, result.OutputData);
+        await FileSaver.SaveFileAsync(result.OutputFileName, result.ContentType, result.OutputData);
     }
 
     public void Dispose()

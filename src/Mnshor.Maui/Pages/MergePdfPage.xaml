@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Mnshor.Maui.Pages.MergePdfPage"
+             Title="دمج PDF"
+             BackgroundColor="{DynamicResource M3Surface}">
+
+    <Grid RowDefinitions="Auto,*,Auto" Padding="10,8,10,12" RowSpacing="8">
+
+        <!-- Unified Compact Top Toolbar -->
+        <Border Grid.Row="0"
+                BackgroundColor="{DynamicResource M3SurfaceContainerLow}"
+                Stroke="{DynamicResource M3OutlineVariant}"
+                StrokeThickness="1"
+                StrokeShape="RoundRectangle 12"
+                Padding="10,4">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" VerticalOptions="Center">
+                <VerticalStackLayout Spacing="1" VerticalOptions="Center">
+                    <Label x:Name="SummaryLabel" Text="أضف ملفي PDF أو أكثر لدمجها" Style="{StaticResource M3TitleMedium}" FontSize="13" LineBreakMode="TailTruncation" />
+                    <Label x:Name="SubtitleLabel" Text="رتّب الملفات ثم ادمجها في ملف واحد." Style="{StaticResource M3BodySmall}" FontSize="11" />
+                </VerticalStackLayout>
+
+                <Button x:Name="AddBtn"
+                        Grid.Column="1"
+                        Text="+ إضافة"
+                        Style="{StaticResource M3TonalButton}"
+                        HeightRequest="36"
+                        CornerRadius="18"
+                        Padding="14,0"
+                        FontSize="12"
+                        Clicked="OnAddFilesClicked" />
+
+                <Button x:Name="MoreBtn"
+                        Grid.Column="2"
+                        Text="⋮"
+                        BackgroundColor="Transparent"
+                        TextColor="{DynamicResource M3OnSurface}"
+                        FontSize="18"
+                        WidthRequest="36"
+                        HeightRequest="38"
+                        Padding="0"
+                        IsVisible="False"
+                        Clicked="OnMoreMenuClicked" />
+            </Grid>
+        </Border>
+
+        <!-- File List (48dp touch targets for reorder/remove) -->
+        <CollectionView x:Name="FilesList" Grid.Row="1">
+            <CollectionView.ItemTemplate>
+                <DataTemplate>
+                    <Border Style="{StaticResource M3Card}" Margin="0,0,0,10" Padding="12">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4" VerticalOptions="Center">
+                            <VerticalStackLayout Spacing="2" Padding="4,0">
+                                <Label Text="{Binding FileName}" Style="{StaticResource M3TitleMedium}" FontSize="14" LineBreakMode="TailTruncation" />
+                                <Label Text="{Binding MetaText}" Style="{StaticResource M3BodySmall}" />
+                            </VerticalStackLayout>
+                            <Button Grid.Column="1" Text="↑" Style="{StaticResource M3IconButton}" CommandParameter="{Binding .}" Clicked="OnMoveUpClicked" />
+                            <Button Grid.Column="2" Text="↓" Style="{StaticResource M3IconButton}" CommandParameter="{Binding .}" Clicked="OnMoveDownClicked" />
+                            <Button Grid.Column="3" Text="✕" BackgroundColor="{DynamicResource M3ErrorContainer}" TextColor="{DynamicResource M3Error}" CornerRadius="24" WidthRequest="48" HeightRequest="48" Padding="0" CommandParameter="{Binding .}" Clicked="OnRemoveClicked" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+            <CollectionView.EmptyView>
+                <VerticalStackLayout VerticalOptions="Center" HorizontalOptions="Center" Spacing="12" Padding="24">
+                    <Border WidthRequest="64" HeightRequest="64" BackgroundColor="{DynamicResource TabMergeBg}" StrokeThickness="0" StrokeShape="RoundRectangle 20" HorizontalOptions="Center">
+                        <Path Data="M4,6H2v14c0,1.1 0.9,2 2,2h14v-2H4V6zM20,2H8c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM19,11h-4v4h-2v-4H9V9h4V5h2v4h4v2z"
+                              Fill="{DynamicResource TabMerge}"
+                              WidthRequest="30" HeightRequest="30" Aspect="Uniform"
+                              HorizontalOptions="Center" VerticalOptions="Center" />
+                    </Border>
+                    <Label x:Name="EmptyHintLabel" Text="اضغط «+ إضافة» لاختيار ملفات PDF" Style="{StaticResource M3BodyMedium}" HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+            </CollectionView.EmptyView>
+        </CollectionView>
+
+        <!-- Merge Action -->
+        <Button x:Name="MergeBtn"
+                Grid.Row="2"
+                Text="دمج ومشاركة الملف النهائي"
+                Style="{StaticResource M3FilledButton}"
+                IsEnabled="False"
+                Clicked="OnMergeClicked" />
+
+    </Grid>
+</ContentPage>

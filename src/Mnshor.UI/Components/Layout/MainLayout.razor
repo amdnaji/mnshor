@@ -1,5 +1,8 @@
 @inherits LayoutComponentBase
 @inject LocalizationState Loc
+@inject IAppPlatformInfo PlatformInfo
+@inject IIncomingFileService IncomingFiles
+@inject NavigationManager Nav
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -15,9 +18,12 @@
         </a>
 
         <div class="header-actions">
-            <CommandSearchModal @bind-IsOpen="isSearchOpen" IsMac="isMac" />
+            @if (!PlatformInfo.IsNativeApp)
+            {
+                <CommandSearchModal @bind-IsOpen="isSearchOpen" IsMac="isMac" />
+            }
 
-            @if (canInstallPwa || isIosInstallable)
+            @if (!PlatformInfo.IsNativeApp && (canInstallPwa || isIosInstallable))
             {
                 <button type="button"
                         class="btn-lang btn-install-pwa"
@@ -152,6 +158,18 @@
     protected override void OnInitialized()
     {
         Loc.OnChange += StateHasChanged;
+        IncomingFiles.FileReceived += OnIncomingFileReceived;
+
+        if (PlatformInfo.IsNativeApp && IncomingFiles.PeekPendingFile() != null)
+        {
+            Nav.NavigateTo("viewer");
+        }
+    }
+
+    private void OnIncomingFileReceived()
+    {
+        if (!PlatformInfo.IsNativeApp) return;
+        _ = InvokeAsync(() => Nav.NavigateTo("viewer"));
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -172,15 +190,18 @@
             try
             {
                 _dotNetRef = DotNetObjectReference.Create(this);
-                isMac = await JS.InvokeAsync<bool>("mnshor.isMacPlatform");
-                await JS.InvokeVoidAsync("mnshor.initCommandSearch", _dotNetRef);
-                var status = await JS.InvokeAsync<PwaInitResult>("mnshor.initPwaInstall", _dotNetRef);
-                if (status != null)
+                if (!PlatformInfo.IsNativeApp)
                 {
-                    canInstallPwa = status.CanInstall;
-                    isIosInstallable = status.IsIosInstallable;
+                    isMac = await JS.InvokeAsync<bool>("mnshor.isMacPlatform");
+                    await JS.InvokeVoidAsync("mnshor.initCommandSearch", _dotNetRef);
+                    var status = await JS.InvokeAsync<PwaInitResult>("mnshor.initPwaInstall", _dotNetRef);
+                    if (status != null)
+                    {
+                        canInstallPwa = status.CanInstall;
+                        isIosInstallable = status.IsIosInstallable;
+                    }
+                    StateHasChanged();
                 }
-                StateHasChanged();
             }
             catch { }
         }
@@ -248,6 +269,7 @@
     public void Dispose()
     {
         Loc.OnChange -= StateHasChanged;
+        IncomingFiles.FileReceived -= OnIncomingFileReceived;
         _dotNetRef?.Dispose();
     }
 }
