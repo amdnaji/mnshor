@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Mnshor.Maui.App">
+    <Application.Resources>
+        <ResourceDictionary>
+            <!-- Material Design 3 Color Scheme — Light Warm Parchment & Bronze (from favicon.svg) -->
+            <Color x:Key="M3Primary">#8B5A3C</Color>
+            <Color x:Key="M3OnPrimary">#FFFFFF</Color>
+            <Color x:Key="M3PrimaryContainer">#FBE8C2</Color>
+            <Color x:Key="M3OnPrimaryContainer">#3F2313</Color>
+
+            <Color x:Key="M3Secondary">#765840</Color>
+            <Color x:Key="M3SecondaryContainer">#F3E8D6</Color>
+            <Color x:Key="M3OnSecondaryContainer">#3F2313</Color>
+
+            <Color x:Key="M3Surface">#FDFBF6</Color>
+            <Color x:Key="M3OnSurface">#2E1B0F</Color>
+            <Color x:Key="M3OnSurfaceVariant">#765F4C</Color>
+
+            <Color x:Key="M3SurfaceContainerLowest">#FFFFFF</Color>
+            <Color x:Key="M3SurfaceContainerLow">#FAF4E8</Color>
+            <Color x:Key="M3SurfaceContainer">#F4ECE0</Color>
+            <Color x:Key="M3SurfaceContainerHigh">#EDE2D1</Color>
+
+            <Color x:Key="M3Outline">#C9B79E</Color>
+            <Color x:Key="M3OutlineVariant">#E8DCC8</Color>
+
+            <Color x:Key="M3Error">#B3261E</Color>
+            <Color x:Key="M3ErrorContainer">#F9DEDC</Color>
+
+            <!-- Brand Prism Tab Accents (4 tools) -->
+            <Color x:Key="TabSign">#D9901E</Color>
+            <Color x:Key="TabSignBg">#1FD9901E</Color>
+            <Color x:Key="TabViewer">#2F8F64</Color>
+            <Color x:Key="TabViewerBg">#1A2F8F64</Color>
+            <Color x:Key="TabSplit">#D34535</Color>
+            <Color x:Key="TabSplitBg">#1AD34535</Color>
+            <Color x:Key="TabMerge">#256BBE</Color>
+            <Color x:Key="TabMergeBg">#1A256BBE</Color>
+
+            <!-- Backwards-compatible aliases -->
+            <Color x:Key="AccentGold">#D4A359</Color>
+            <Color x:Key="BgPrimary">#FDFBF6</Color>
+            <Color x:Key="BgCard">#FFFFFF</Color>
+            <Color x:Key="BgElevated">#F4ECE0</Color>
+            <Color x:Key="BgStage">#EFE6D5</Color>
+            <Color x:Key="BorderSubtle">#E8DCC8</Color>
+            <Color x:Key="TextPrimary">#2E1B0F</Color>
+            <Color x:Key="TextMuted">#765F4C</Color>
+
+            <!-- Global Control Defaults -->
+            <Style TargetType="ContentPage">
+                <Setter Property="BackgroundColor" Value="{DynamicResource M3Surface}" />
+            </Style>
+
+            <Style TargetType="Label">
+                <Setter Property="TextColor" Value="{DynamicResource M3OnSurface}" />
+                <Setter Property="FontFamily" Value="IBMPlexArabic" />
+            </Style>
+
+            <Style TargetType="Entry">
+                <Setter Property="FontFamily" Value="IBMPlexArabic" />
+                <Setter Property="TextColor" Value="{DynamicResource M3OnSurface}" />
+                <Setter Property="PlaceholderColor" Value="{DynamicResource M3OnSurfaceVariant}" />
+                <Setter Property="MinimumHeightRequest" Value="48" />
+            </Style>
+
+            <Style TargetType="Picker">
+                <Setter Property="FontFamily" Value="IBMPlexArabic" />
+                <Setter Property="TextColor" Value="{DynamicResource M3OnSurface}" />
+                <Setter Property="MinimumHeightRequest" Value="48" />
+            </Style>
+
+            <!-- Material 3 Typography Scale -->
+            <Style x:Key="M3TitleLarge" TargetType="Label">
+                <Setter Property="FontFamily" Value="IBMPlexArabicBold" />
+                <Setter Property="FontSize" Value="22" />
+                <Setter Property="TextColor" Value="{DynamicResource M3OnSurface}" />
+            </Style>
+
+            <Style x:Key="M3TitleMedium" TargetType="Label">
+                <Setter Property="FontFamily" Value="IBMPlexArabicBold" />
+                <Setter Property="FontSize" Value="16" />
+                <Setter Property="TextColor" Value="{DynamicResource M3OnSurface}" />
+            </Style>
+
+            <Style x:Key="M3BodyMedium" TargetType="Label">
+                <Setter Property="FontFamily" Value="IBMPlexArabic" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="TextColor" Value="{DynamicResource M3OnSurfaceVariant}" />
+            </Style>
+
+            <Style x:Key="M3BodySmall" TargetType="Label">
+                <Setter Property="FontFamily" Value="IBMPlexArabic" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="TextColor" Value="{DynamicResource M3OnSurfaceVariant}" />
+            </Style>
+
+            <Style x:Key="M3LabelMedium" TargetType="Label">
+                <Setter Property="FontFamily" Value="IBMPlexArabicBold" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="TextColor" Value="{DynamicResource M3OnSurface}" />
+            </Style>
+
+            <!-- Material 3 Button Styles (48dp min height + Pill CornerRadius=24) -->
+            <Style x:Key="M3FilledButton" TargetType="Button">
+                <Setter Property="BackgroundColor" Value="{DynamicResource M3Primary}" />
+                <Setter Property="TextColor" Value="{DynamicResource M3OnPrimary}" />
+                <Setter Property="FontFamily" Value="IBMPlexArabicBold" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="CornerRadius" Value="24" />
+                <Setter Property="HeightRequest" Value="48" />
+                <Setter Property="Padding" Value="20,0" />
+            </Style>
+
+            <Style x:Key="M3TonalButton" TargetType="Button">
+                <Setter Property="BackgroundColor" Value="{DynamicResource M3PrimaryContainer}" />
+                <Setter Property="TextColor" Value="{DynamicResource M3OnPrimaryContainer}" />
+                <Setter Property="FontFamily" Value="IBMPlexArabicBold" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="CornerRadius" Value="24" />
+                <Setter Property="HeightRequest" Value="48" />
+                <Setter Property="Padding" Value="16,0" />
+            </Style>
+
+            <Style x:Key="M3OutlinedButton" TargetType="Button">
+                <Setter Property="BackgroundColor" Value="Transparent" />
+                <Setter Property="TextColor" Value="{DynamicResource M3Primary}" />
+                <Setter Property="BorderColor" Value="{DynamicResource M3Outline}" />
+                <Setter Property="BorderWidth" Value="1" />
+                <Setter Property="FontFamily" Value="IBMPlexArabicBold" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="CornerRadius" Value="24" />
+                <Setter Property="HeightRequest" Value="48" />
+                <Setter Property="Padding" Value="16,0" />
+            </Style>
+
+            <Style x:Key="M3IconButton" TargetType="Button">
+                <Setter Property="BackgroundColor" Value="{DynamicResource M3SurfaceContainer}" />
+                <Setter Property="TextColor" Value="{DynamicResource M3OnSurface}" />
+                <Setter Property="FontFamily" Value="IBMPlexArabicBold" />
+                <Setter Property="FontSize" Value="18" />
+                <Setter Property="CornerRadius" Value="24" />
+                <Setter Property="WidthRequest" Value="48" />
+                <Setter Property="HeightRequest" Value="48" />
+                <Setter Property="Padding" Value="0" />
+            </Style>
+
+            <!-- Material 3 Card Styles -->
+            <Style x:Key="M3Card" TargetType="Border">
+                <Setter Property="BackgroundColor" Value="{DynamicResource M3SurfaceContainerLowest}" />
+                <Setter Property="Stroke" Value="{DynamicResource M3OutlineVariant}" />
+                <Setter Property="StrokeThickness" Value="1" />
+                <Setter Property="StrokeShape" Value="RoundRectangle 20" />
+                <Setter Property="Padding" Value="16" />
+            </Style>
+
+            <Style x:Key="M3TonalCard" TargetType="Border">
+                <Setter Property="BackgroundColor" Value="{DynamicResource M3SurfaceContainerLow}" />
+                <Setter Property="Stroke" Value="{DynamicResource M3OutlineVariant}" />
+                <Setter Property="StrokeThickness" Value="1" />
+                <Setter Property="StrokeShape" Value="RoundRectangle 16" />
+                <Setter Property="Padding" Value="14,12" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

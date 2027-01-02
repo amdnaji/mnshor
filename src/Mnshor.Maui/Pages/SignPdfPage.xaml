@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Mnshor.Maui.Pages.SignPdfPage"
+             Title="توقيع PDF"
+             BackgroundColor="{DynamicResource M3Surface}">
+
+    <Grid RowDefinitions="Auto,*,Auto" Padding="10,8,10,12" RowSpacing="8">
+
+        <!-- Empty State -->
+        <Border x:Name="EmptyStatePanel"
+                Grid.RowSpan="3"
+                Style="{StaticResource M3Card}"
+                VerticalOptions="Center"
+                HorizontalOptions="Fill"
+                Padding="28,36">
+            <VerticalStackLayout Spacing="14" HorizontalOptions="Center">
+                <Border WidthRequest="64" HeightRequest="64" BackgroundColor="{DynamicResource TabSignBg}" StrokeThickness="0" StrokeShape="RoundRectangle 20" HorizontalOptions="Center">
+                    <Path Data="M3,17.25V21h3.75L17.81,9.94l-3.75,-3.75L3,17.25zM20.71,7.04c0.39,-0.39 0.39,-1.02 0,-1.41l-2.34,-2.34c-0.39,-0.39 -1.02,-0.39 -1.41,0l-1.83,1.83 3.75,3.75 1.83,-1.83z"
+                          Fill="{DynamicResource TabSign}"
+                          WidthRequest="30" HeightRequest="30" Aspect="Uniform"
+                          HorizontalOptions="Center" VerticalOptions="Center" />
+                </Border>
+                <Label x:Name="EmptyTitleLabel" Text="وقّع أي مستند PDF محلياً" Style="{StaticResource M3TitleLarge}" HorizontalTextAlignment="Center" />
+                <Label x:Name="EmptySubtitleLabel" Text="ارسم توقيعك بإصبعك أو اكتبه بخطوط عربية وإنجليزية، ثم اسحبه مباشرة على الصفحة." Style="{StaticResource M3BodyMedium}" HorizontalTextAlignment="Center" />
+                <Button x:Name="EmptyPickBtn" Text="اختيار ملف PDF للتوقيع" Style="{StaticResource M3FilledButton}" Margin="0,8,0,0" Clicked="OnPickPdfClicked" />
+            </VerticalStackLayout>
+        </Border>
+
+        <!-- Unified Compact Top Toolbar matching PdfViewer (LTR for page numbers, never wraps) -->
+        <Border x:Name="TopBar"
+                Grid.Row="0"
+                IsVisible="False"
+                FlowDirection="LeftToRight"
+                BackgroundColor="{DynamicResource M3SurfaceContainerLow}"
+                Stroke="{DynamicResource M3OutlineVariant}"
+                StrokeThickness="1"
+                StrokeShape="RoundRectangle 12"
+                Padding="4,2">
+            <Grid ColumnDefinitions="Auto,*,Auto" VerticalOptions="Center">
+                <!-- Up/Down Page Navigation + Jumpable Page Box -->
+                <HorizontalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                    <Button x:Name="PrevBtn" Text="▲" BackgroundColor="Transparent" TextColor="{DynamicResource M3OnSurface}" FontSize="13" WidthRequest="36" HeightRequest="38" Padding="0" Clicked="OnPrevPageClicked" />
+                    <Button x:Name="NextBtn" Text="▼" BackgroundColor="Transparent" TextColor="{DynamicResource M3OnSurface}" FontSize="13" WidthRequest="36" HeightRequest="38" Padding="0" Clicked="OnNextPageClicked" />
+
+                    <Border BackgroundColor="{DynamicResource M3SurfaceContainerLowest}"
+                            Stroke="{DynamicResource M3OutlineVariant}"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 6"
+                            Padding="8,4"
+                            VerticalOptions="Center">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnJumpToPageTapped" />
+                        </Border.GestureRecognizers>
+                        <Label x:Name="PageLabel"
+                               Text="1 / 1"
+                               FontFamily="IBMPlexArabicBold"
+                               FontSize="12"
+                               TextColor="{DynamicResource M3OnSurface}"
+                               VerticalOptions="Center" />
+                    </Border>
+                </HorizontalStackLayout>
+
+                <!-- Edit/Add Signature + Overflow Menu (⋮) -->
+                <HorizontalStackLayout Grid.Column="2" Spacing="4" VerticalOptions="Center">
+                    <Button x:Name="EditSigBtn"
+                            Text="توقيع"
+                            Style="{StaticResource M3TonalButton}"
+                            HeightRequest="36"
+                            CornerRadius="18"
+                            Padding="14,0"
+                            FontSize="12"
+                            Clicked="OnOpenPadClicked" />
+
+                    <Button Text="⋮"
+                            BackgroundColor="Transparent"
+                            TextColor="{DynamicResource M3OnSurface}"
+                            FontSize="18"
+                            WidthRequest="36"
+                            HeightRequest="38"
+                            Padding="0"
+                            Clicked="OnMoreMenuClicked" />
+                </HorizontalStackLayout>
+            </Grid>
+        </Border>
+
+        <!-- Live PDF Page Stage (PageSurface matches exact rendered PDF aspect ratio — ZERO drift!) -->
+        <Border x:Name="StageBorder"
+                Grid.Row="1"
+                IsVisible="False"
+                BackgroundColor="{DynamicResource BgStage}"
+                Stroke="{DynamicResource M3OutlineVariant}"
+                StrokeThickness="1"
+                StrokeShape="RoundRectangle 14"
+                Padding="6"
+                SizeChanged="OnStageSizeChanged">
+            <Grid>
+                <Grid x:Name="PageSurface"
+                      FlowDirection="LeftToRight"
+                      HorizontalOptions="Center"
+                      VerticalOptions="Center"
+                      BackgroundColor="White">
+                    <Grid.GestureRecognizers>
+                        <SwipeGestureRecognizer Direction="Up" Swiped="OnSwipeNextPage" />
+                        <SwipeGestureRecognizer Direction="Down" Swiped="OnSwipePrevPage" />
+                    </Grid.GestureRecognizers>
+                    <Image x:Name="PdfPageImage"
+                           Aspect="Fill"
+                           HorizontalOptions="Fill"
+                           VerticalOptions="Fill" />
+
+                    <AbsoluteLayout x:Name="OverlayCanvas"
+                                    FlowDirection="LeftToRight"
+                                    InputTransparent="False">
+                        <!-- Container has 12dp padding so the red X delete badge sits cleanly on the corner -->
+                        <Grid x:Name="SignatureOverlay"
+                              IsVisible="False">
+                            <Grid.GestureRecognizers>
+                                <PanGestureRecognizer PanUpdated="OnSignaturePanUpdated" />
+                            </Grid.GestureRecognizers>
+
+                            <Border Margin="10"
+                                    BackgroundColor="#1FD4A359"
+                                    Stroke="{DynamicResource M3Primary}"
+                                    StrokeThickness="1.5"
+                                    StrokeShape="RoundRectangle 6"
+                                    Padding="2">
+                                <Image x:Name="SignaturePreviewImage" Aspect="AspectFit" />
+                            </Border>
+
+                            <!-- Red Circular Delete (✕) Badge at Top-Right Corner -->
+                            <Border WidthRequest="24"
+                                    HeightRequest="24"
+                                    BackgroundColor="{DynamicResource M3Error}"
+                                    Stroke="White"
+                                    StrokeThickness="1.5"
+                                    StrokeShape="RoundRectangle 12"
+                                    HorizontalOptions="End"
+                                    VerticalOptions="Start">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnRemoveSignatureTapped" />
+                                </Border.GestureRecognizers>
+                                <Label Text="✕"
+                                       TextColor="White"
+                                       FontSize="12"
+                                       FontAttributes="Bold"
+                                       HorizontalOptions="Center"
+                                       VerticalOptions="Center" />
+                            </Border>
+                        </Grid>
+                    </AbsoluteLayout>
+                </Grid>
+
+                <ActivityIndicator x:Name="LoadingIndicator"
+                                   IsRunning="False"
+                                   IsVisible="False"
+                                   Color="{DynamicResource M3Primary}"
+                                   HorizontalOptions="Center"
+                                   VerticalOptions="Center" />
+            </Grid>
+        </Border>
+
+        <!-- Bottom Controls: Scope Toggle (Current Page / All Pages) + Size Slider + Export -->
+        <Border x:Name="BottomPanel" Grid.Row="2" IsVisible="False" Style="{StaticResource M3Card}" Padding="14,10">
+            <VerticalStackLayout Spacing="8">
+                <!-- Page Scope Segmented Toggle -->
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                    <Button x:Name="ScopeCurrentBtn"
+                            Grid.Column="0"
+                            Text="الصفحة الحالية"
+                            Style="{StaticResource M3FilledButton}"
+                            HeightRequest="36"
+                            CornerRadius="18"
+                            FontSize="12"
+                            Clicked="OnScopeCurrentClicked" />
+                    <Button x:Name="ScopeAllBtn"
+                            Grid.Column="1"
+                            Text="جميع الصفحات"
+                            Style="{StaticResource M3TonalButton}"
+                            HeightRequest="36"
+                            CornerRadius="18"
+                            FontSize="12"
+                            Clicked="OnScopeAllClicked" />
+                </Grid>
+
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" VerticalOptions="Center">
+                    <Label x:Name="SizeLabel" Text="حجم التوقيع" Style="{StaticResource M3BodySmall}" VerticalOptions="Center" />
+                    <Slider x:Name="SizeSlider"
+                            Grid.Column="1"
+                            Minimum="0.12"
+                            Maximum="0.58"
+                            Value="0.28"
+                            MinimumTrackColor="{DynamicResource M3Primary}"
+                            ThumbColor="{DynamicResource M3Primary}"
+                            ValueChanged="OnSignatureSizeChanged" />
+                    <Label x:Name="SizePercentLabel" Grid.Column="2" Text="28%" Style="{StaticResource M3LabelMedium}" WidthRequest="38" HorizontalTextAlignment="End" VerticalOptions="Center" />
+                </Grid>
+
+                <Button x:Name="ExportBtn"
+                        Text="اعتماد التوقيع ومشاركة الملف"
+                        Style="{StaticResource M3FilledButton}"
+                        IsEnabled="False"
+                        Clicked="OnExportSignedPdfClicked" />
+            </VerticalStackLayout>
+        </Border>
+
+        <!-- Material 3 Bottom Sheet: Draw or Type Signature Studio -->
+        <Grid x:Name="SignatureStudioModal"
+              Grid.RowSpan="3"
+              IsVisible="False"
+              BackgroundColor="#662E1B0F"
+              Margin="-10,-8,-10,-12">
+            <Border BackgroundColor="{DynamicResource M3SurfaceContainerLowest}"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 28,28,0,0"
+                    VerticalOptions="End"
+                    Padding="20,12,20,24">
+                <VerticalStackLayout Spacing="14">
+
+                    <BoxView WidthRequest="36"
+                             HeightRequest="4"
+                             CornerRadius="2"
+                             Color="{DynamicResource M3Outline}"
+                             HorizontalOptions="Center"
+                             Margin="0,0,0,4" />
+
+                    <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                        <Label x:Name="SheetTitleLabel" Text="إنشاء توقيعك" Style="{StaticResource M3TitleLarge}" FontSize="20" />
+                        <Button Grid.Column="1" Text="✕" Style="{StaticResource M3IconButton}" Clicked="OnClosePadClicked" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                        <Button x:Name="DrawModeBtn" Text="رسم بالإصبع" Style="{StaticResource M3FilledButton}" Clicked="OnSelectDrawModeClicked" />
+                        <Button x:Name="TypeModeBtn" Grid.Column="1" Text="كتابة نص" Style="{StaticResource M3TonalButton}" Clicked="OnSelectTypeModeClicked" />
+                    </Grid>
+
+                    <VerticalStackLayout x:Name="DrawPanel" Spacing="12">
+                        <Border BackgroundColor="White"
+                                FlowDirection="LeftToRight"
+                                Stroke="{DynamicResource M3OutlineVariant}"
+                                StrokeThickness="1.2"
+                                StrokeShape="RoundRectangle 16"
+                                HeightRequest="190"
+                                Padding="0">
+                            <GraphicsView x:Name="SignaturePadView"
+                                          FlowDirection="LeftToRight"
+                                          BackgroundColor="White"
+                                          StartInteraction="OnPadStartInteraction"
+                                          DragInteraction="OnPadDragInteraction"
+                                          EndInteraction="OnPadEndInteraction" />
+                        </Border>
+
+                        <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                            <HorizontalStackLayout Spacing="2" VerticalOptions="Center">
+                                <Grid WidthRequest="44" HeightRequest="44">
+                                    <Grid.GestureRecognizers><TapGestureRecognizer Tapped="OnInkColorTapped" CommandParameter="#0F172A" /></Grid.GestureRecognizers>
+                                    <Border WidthRequest="28" HeightRequest="28" BackgroundColor="#0F172A" Stroke="{DynamicResource M3Outline}" StrokeThickness="1.5" StrokeShape="RoundRectangle 14" HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Grid>
+                                <Grid WidthRequest="44" HeightRequest="44">
+                                    <Grid.GestureRecognizers><TapGestureRecognizer Tapped="OnInkColorTapped" CommandParameter="#1D4ED8" /></Grid.GestureRecognizers>
+                                    <Border WidthRequest="28" HeightRequest="28" BackgroundColor="#1D4ED8" Stroke="{DynamicResource M3Outline}" StrokeThickness="1" StrokeShape="RoundRectangle 14" HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Grid>
+                                <Grid WidthRequest="44" HeightRequest="44">
+                                    <Grid.GestureRecognizers><TapGestureRecognizer Tapped="OnInkColorTapped" CommandParameter="#B4822F" /></Grid.GestureRecognizers>
+                                    <Border WidthRequest="28" HeightRequest="28" BackgroundColor="#B4822F" Stroke="{DynamicResource M3Outline}" StrokeThickness="1" StrokeShape="RoundRectangle 14" HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Grid>
+                                <Grid WidthRequest="44" HeightRequest="44">
+                                    <Grid.GestureRecognizers><TapGestureRecognizer Tapped="OnInkColorTapped" CommandParameter="#B91C1C" /></Grid.GestureRecognizers>
+                                    <Border WidthRequest="28" HeightRequest="28" BackgroundColor="#B91C1C" Stroke="{DynamicResource M3Outline}" StrokeThickness="1" StrokeShape="RoundRectangle 14" HorizontalOptions="Center" VerticalOptions="Center" />
+                                </Grid>
+                            </HorizontalStackLayout>
+
+                            <Button x:Name="ClearBtn" Grid.Column="1" Text="مسح" Style="{StaticResource M3OutlinedButton}" Padding="16,0" Clicked="OnClearPadClicked" />
+                        </Grid>
+                    </VerticalStackLayout>
+
+                    <VerticalStackLayout x:Name="TypePanel" IsVisible="False" Spacing="12">
+                        <Border BackgroundColor="{DynamicResource M3SurfaceContainerLow}" Stroke="{DynamicResource M3OutlineVariant}" StrokeThickness="1" StrokeShape="RoundRectangle 12" Padding="12,0">
+                            <Entry x:Name="TypeNameEntry" Placeholder="الاسم الأول الاسم الأخير" Text="الاسم الأول الاسم الأخير" FontSize="16" />
+                        </Border>
+
+                        <Border BackgroundColor="{DynamicResource M3SurfaceContainerLow}" Stroke="{DynamicResource M3OutlineVariant}" StrokeThickness="1" StrokeShape="RoundRectangle 12" Padding="12,0">
+                            <Picker x:Name="FontPicker" Title="اختر الخط" />
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <Button x:Name="ApplySigBtn"
+                            Text="وضع التوقيع على الصفحة"
+                            Style="{StaticResource M3FilledButton}"
+                            Clicked="OnApplySignatureClicked" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+
+    </Grid>
+</ContentPage>

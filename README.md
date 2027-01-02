@@ -13,6 +13,7 @@
 [![Version](https://img.shields.io/badge/Version-0.11.0--alpha-D4A359)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 11.0 WASM](https://img.shields.io/badge/.NET%2011.0-Blazor%20WASM-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
+[![.NET 11.0 MAUI](https://img.shields.io/badge/.NET%2011.0-MAUI%20Android-3DDC84?logo=android)](src/Mnshor.Maui)
 
 **[Live App (mnshor.ai)](https://mnshor.ai)** · **[English](README.md)** · **[العربية (Arabic)](README.ar.md)**
 
@@ -35,7 +36,7 @@
 | **Privacy** | Trust-based deletion promises | **Verifiable zero-upload** |
 | **Speed & Limits** | Upload waits, paywalls, watermarks | **Instant, free, MIT open-source, no sign-up** |
 | **Arabic & RTL** | Often broken shaping or reversed BiDi | **First-class Arabic RTL (`HarfBuzz` + BiDi)** |
-| **Platforms** | Requires internet | **Windows, macOS, Linux, iOS, Android (PWA)** |
+| **Platforms** | Requires internet | **Windows, macOS, Linux, iOS (PWA) + Native Android (.NET MAUI)** |
 
 ---
 
@@ -46,6 +47,17 @@
 - **PDF to Images & Images to PDF:** Export pages or extract embedded images (`JPG` / `PNG` / `WebP` up to 300 DPI), or combine images into PDF with EXIF auto-fix.
 - **Edit & Organize PDF:** Merge, Split/Burst (`.zip`), Rotate, Remove, Reorder/Reverse, Add Page Numbers (including Arabic-Indic `١، ٢، ٣`), Watermark (text/logo/mosaic), and Sign (type, draw, or stamp).
 - **Optimize & Secure PDF:** High-quality **Compress PDF** (4 modes, transparency preserved), **Protect & Unlock PDF** (`AES-256` / `AES-128`), and one-click **Metadata & Privacy Sanitizer**.
+
+---
+
+## Native Android App (.NET MAUI)
+
+`src/Mnshor.Maui` is a **100% native Android app** built with .NET 11 MAUI (XAML/C#, zero WebView) sharing the same `Mnshor.Core` PDF engine:
+
+- **Hardware-Accelerated PDF Viewer:** Custom native Android `Canvas` + `PdfRenderer` + `OverScroller` view with continuous vertical scroll, focal-point two-finger pinch-to-zoom (up to 350%), double-tap zoom, jump-to-page, and edge-to-edge Fullscreen mode.
+- **Sign PDF:** Smooth finger/stylus drawing pad and typed Arabic/English signatures (`SkiaSharp` + `HarfBuzz`), draggable placement with size slider, delete badge, and **Current Page / All Pages** signing scope.
+- **Split & Merge PDF:** Visual page thumbnail grid with range extraction or ZIP burst, plus multi-file PDF merging with reordering.
+- **Material Design 3 & Shared Workspace:** Brand-matched **Parchment Light** and **Espresso Dark** themes, instant Arabic RTL / English LTR switching on every page via a shared top title bar, active document hand-off across tabs, unified `⋮` tools menu, Android **Open with Mnshor** (`IntentFilter`), and native Share Sheet export.
 
 ---
 
@@ -65,6 +77,9 @@ dotnet test tests/Mnshor.Tests/Mnshor.Tests.csproj -c Release
 
 # Publish static PWA bundle
 dotnet publish src/Mnshor/Mnshor.csproj -c Release -o dist/wasm-publish
+
+# Build & publish native Android APK (.NET MAUI, requires android workload)
+dotnet publish src/Mnshor.Maui/Mnshor.Maui.csproj -f net11.0-android -c Release -r android-arm64 -p:AndroidPackageFormat=apk
 ```
 
 ---

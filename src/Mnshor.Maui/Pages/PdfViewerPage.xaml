@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Mnshor.Maui.Controls"
+             x:Class="Mnshor.Maui.Pages.PdfViewerPage"
+             Title="عارض PDF"
+             BackgroundColor="{DynamicResource M3Surface}">
+
+    <Grid x:Name="RootGrid" RowDefinitions="Auto,*" Padding="8,6,8,4" RowSpacing="6">
+
+        <!-- Empty State -->
+        <Border x:Name="EmptyStatePanel"
+                Grid.RowSpan="2"
+                Style="{StaticResource M3Card}"
+                VerticalOptions="Center"
+                HorizontalOptions="Fill"
+                Padding="28,36">
+            <VerticalStackLayout Spacing="14" HorizontalOptions="Center">
+                <Border WidthRequest="64" HeightRequest="64" BackgroundColor="{DynamicResource TabViewerBg}" StrokeThickness="0" StrokeShape="RoundRectangle 20" HorizontalOptions="Center">
+                    <Path Data="M14,2H6c-1.1,0 -1.99,0.9 -1.99,2L4,20c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8l-6,-6zM16,18H8v-2h8v2zM16,14H8v-2h8v2zM13,9V3.5L18.5,9H13z"
+                          Fill="{DynamicResource TabViewer}"
+                          WidthRequest="32" HeightRequest="32" Aspect="Uniform"
+                          HorizontalOptions="Center" VerticalOptions="Center" />
+                </Border>
+                <Label x:Name="EmptyTitleLabel" Text="افتح ملف PDF لعرضه" Style="{StaticResource M3TitleLarge}" HorizontalTextAlignment="Center" />
+                <Label x:Name="EmptySubtitleLabel" Text="عارض أصلي فائق السرعة مع تمرير وتكبير 120fps." Style="{StaticResource M3BodyMedium}" HorizontalTextAlignment="Center" />
+                <Button x:Name="EmptyPickBtn" Text="اختيار ملف PDF" Style="{StaticResource M3FilledButton}" Margin="0,8,0,0" Clicked="OnPickPdfClicked" />
+            </VerticalStackLayout>
+        </Border>
+
+        <!-- Single Compact Top PDF Toolbar: Scrollable controls + PINNED ⋮ button always visible -->
+        <Border x:Name="TopToolbar"
+                Grid.Row="0"
+                IsVisible="False"
+                FlowDirection="LeftToRight"
+                BackgroundColor="{DynamicResource M3SurfaceContainerLow}"
+                Stroke="{DynamicResource M3OutlineVariant}"
+                StrokeThickness="1"
+                StrokeShape="RoundRectangle 12"
+                Padding="4,2,2,2">
+            <Grid ColumnDefinitions="*,Auto" VerticalOptions="Center">
+                <ScrollView Grid.Column="0" Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                    <HorizontalStackLayout Spacing="2" VerticalOptions="Center">
+
+                        <Button x:Name="PrevBtn" Text="▲" BackgroundColor="Transparent" TextColor="{DynamicResource M3OnSurface}" FontSize="13" WidthRequest="34" HeightRequest="38" Padding="0" Clicked="OnPrevPageClicked" />
+                        <Button x:Name="NextBtn" Text="▼" BackgroundColor="Transparent" TextColor="{DynamicResource M3OnSurface}" FontSize="13" WidthRequest="34" HeightRequest="38" Padding="0" Clicked="OnNextPageClicked" />
+
+                        <Border BackgroundColor="{DynamicResource M3SurfaceContainerLowest}"
+                                Stroke="{DynamicResource M3OutlineVariant}"
+                                StrokeThickness="1"
+                                StrokeShape="RoundRectangle 6"
+                                Padding="7,4"
+                                VerticalOptions="Center">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnJumpToPageTapped" />
+                            </Border.GestureRecognizers>
+                            <Label x:Name="PageIndicatorLabel"
+                                   Text="1 / 1"
+                                   FontFamily="IBMPlexArabicBold"
+                                   FontSize="12"
+                                   TextColor="{DynamicResource M3OnSurface}"
+                                   VerticalOptions="Center"
+                                   HorizontalTextAlignment="Center" />
+                        </Border>
+
+                        <BoxView WidthRequest="1" HeightRequest="20" Color="{DynamicResource M3OutlineVariant}" Margin="5,0" VerticalOptions="Center" />
+
+                        <Button Text="−" BackgroundColor="Transparent" TextColor="{DynamicResource M3OnSurface}" FontSize="18" WidthRequest="32" HeightRequest="38" Padding="0" Clicked="OnZoomOutClicked" />
+
+                        <Border BackgroundColor="{DynamicResource M3SurfaceContainer}"
+                                StrokeThickness="0"
+                                StrokeShape="RoundRectangle 6"
+                                Padding="6,4"
+                                VerticalOptions="Center">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnResetZoomTapped" />
+                            </Border.GestureRecognizers>
+                            <Label x:Name="ZoomLabel"
+                                   Text="100%"
+                                   FontFamily="IBMPlexArabicBold"
+                                   FontSize="12"
+                                   TextColor="{DynamicResource M3OnSurface}"
+                                   VerticalOptions="Center" />
+                        </Border>
+
+                        <Button Text="+" BackgroundColor="Transparent" TextColor="{DynamicResource M3OnSurface}" FontSize="18" WidthRequest="32" HeightRequest="38" Padding="0" Clicked="OnZoomInClicked" />
+
+                        <BoxView WidthRequest="1" HeightRequest="20" Color="{DynamicResource M3OutlineVariant}" Margin="5,0" VerticalOptions="Center" />
+
+                        <Border WidthRequest="36" HeightRequest="36" BackgroundColor="Transparent" StrokeShape="RoundRectangle 8" VerticalOptions="Center">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnToggleFullscreenTapped" />
+                            </Border.GestureRecognizers>
+                            <Path x:Name="FullscreenIcon"
+                                  Data="M7,14H5v5h5v-2H7v-3zM5,10h2V7h3V5H5v5zM17,17h-3v2h5v-5h-2v3zM14,5v2h3v3h2V5h-5z"
+                                  Fill="{DynamicResource M3OnSurface}"
+                                  WidthRequest="20" HeightRequest="20" Aspect="Uniform"
+                                  HorizontalOptions="Center" VerticalOptions="Center" />
+                        </Border>
+                    </HorizontalStackLayout>
+                </ScrollView>
+
+                <!-- PINNED Overflow Menu (⋮) -->
+                <Button Grid.Column="1"
+                        Text="⋮"
+                        BackgroundColor="Transparent"
+                        TextColor="{DynamicResource M3OnSurface}"
+                        FontSize="22"
+                        FontAttributes="Bold"
+                        WidthRequest="42"
+                        HeightRequest="40"
+                        Padding="0"
+                        Margin="2,0,0,0"
+                        VerticalOptions="Center"
+                        Clicked="OnMoreMenuClicked" />
+            </Grid>
+        </Border>
+
+        <!-- True GPU-Accelerated Native Android PDF Canvas (120fps 2D pan, OverScroller fling, focal pinch zoom!) -->
+        <controls:NativePdfCanvas x:Name="PdfCanvas"
+                                  Grid.Row="1"
+                                  IsVisible="False"
+                                  HorizontalOptions="Fill"
+                                  VerticalOptions="Fill" />
+
+    </Grid>
+</ContentPage>

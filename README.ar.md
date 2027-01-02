@@ -13,6 +13,7 @@
 [![Version](https://img.shields.io/badge/Version-0.11.0--alpha-D4A359)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 11.0 WASM](https://img.shields.io/badge/.NET%2011.0-Blazor%20WASM-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
+[![.NET 11.0 MAUI](https://img.shields.io/badge/.NET%2011.0-MAUI%20Android-3DDC84?logo=android)](src/Mnshor.Maui)
 
 **[التطبيق المباشر (mnshor.ai)](https://mnshor.ai)** · **[English](README.md)** · **[العربية (Arabic)](README.ar.md)**
 
@@ -37,7 +38,7 @@
 | **الخصوصية** | وعود فقط بالحذف لاحقاً | **صفر رفع للسحابة بشكل قابل للتحقق** |
 | **السرعة والقيود** | انتظار رفع، اشتراكات، علامات مائية | **فوري، مجاني، مفتوح المصدر (MIT)، بلا تسجيل** |
 | **دعم العربية** | تشوّه الحروف أو انعكاس الاتجاه | **دعم عربي RTL أصيل (`HarfBuzz` + BiDi)** |
-| **الأنظمة** | يتطلب إنترنت دائماً | **Windows، macOS، Linux، iOS، Android (PWA)** |
+| **الأنظمة** | يتطلب إنترنت دائماً | **Windows، macOS، Linux، iOS (PWA) + تطبيق أندرويد أصلي (.NET MAUI)** |
 
 ---
 
@@ -48,6 +49,17 @@
 - **التحويل بين PDF والصور:** تصدير الصفحات أو استخراج الصور المضمنة (`JPG` / `PNG` / `WebP` حتى 300 DPI)، أو دمج الصور في PDF مع تصحيح اتجاه EXIF.
 - **تنظيم وتعديل PDF:** دمج، تقسيم وفصل (`.zip`)، تدوير، حذف، إعادة ترتيب/عكس، ترقيم الصفحات (بما فيها الأرقام العربية `١، ٢، ٣`)، علامة مائية (نص/شعار/فسيفساء)، وتوقيع تفاعلي (كتابة أو رسم أو ختم).
 - **الضغط والأمان:** **ضغط PDF** (4 أوضاع مع حفظ الشفافية)، **حماية وفك حماية PDF** (`AES-256` / `AES-128`)، و**منظف البيانات الوصفية والخصوصية** بنقرة واحدة.
+
+---
+
+## تطبيق أندرويد الأصلي (.NET MAUI)
+
+مشروع `src/Mnshor.Maui` هو **تطبيق أندرويد أصلي 100%** مبني بـ .NET 11 MAUI (XAML/C# بدون WebView) ويشارك نفس محرك `Mnshor.Core`:
+
+- **عارض PDF أصلي مسرّع بالعتاد (GPU):** مبني مباشرة فوق `Android Canvas` + `PdfRenderer` + `OverScroller` بتمرير عمودي متواصل، تكبير وتصغير بإصبعين (حتى 350%)، نقر مزدوج، قفز مباشر لأي صفحة، ووضع ملء الشاشة.
+- **توقيع PDF:** رسم حر بالإصبع أو القلم وتوقيع نصي بخطوط عربية وإنجليزية (`SkiaSharp` + `HarfBuzz`)، سحب مباشر وتغيير الحجم، زر حذف التوقيع، وخيار **الصفحة الحالية أو جميع الصفحات**.
+- **تقسيم ودمج PDF:** شبكة مصغرات بصرية لاستخراج صفحات محددة أو فصل الكل إلى `.zip`، ودمج عدة ملفات PDF مع إعادة الترتيب.
+- **Material Design 3 ومساحة عمل موحّدة:** ثيمان مستوحيان من الشعار (**كريمي فاتح** و**إسبريسو داكن**)، شريط علوي مشترك في جميع الصفحات لتبديل اللغة (`عربي / EN`) والثيم، مستند نشط مشترك بين التبويبات، قائمة خدمات موحدة (`⋮`)، دعم **فتح بواسطة مَنشُور (`IntentFilter`)**، ومشاركة أصلية عبر نظام أندرويد.
 
 ---
 
@@ -69,6 +81,9 @@ dotnet test tests/Mnshor.Tests/Mnshor.Tests.csproj -c Release
 
 # نشر نسخة WebAssembly PWA الثابتة
 dotnet publish src/Mnshor/Mnshor.csproj -c Release -o dist/wasm-publish
+
+# بناء ونشر نسخة أندرويد الأصلية (.NET MAUI APK)
+dotnet publish src/Mnshor.Maui/Mnshor.Maui.csproj -f net11.0-android -c Release -r android-arm64 -p:AndroidPackageFormat=apk
 ```
 
 <div dir="rtl">

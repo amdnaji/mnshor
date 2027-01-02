@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Mnshor.Maui.Controls.AppTitleBar">
+
+    <Grid ColumnDefinitions="Auto,*,Auto" VerticalOptions="Center" HeightRequest="48" Padding="4,0,8,0">
+        <!-- Start: Brand Logo (on Home) OR Page Title (on Tool pages) -->
+        <HorizontalStackLayout Grid.Column="0" Spacing="8" VerticalOptions="Center">
+            <Border x:Name="LogoBorder"
+                    WidthRequest="36"
+                    HeightRequest="36"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 10"
+                    BackgroundColor="Transparent"
+                    VerticalOptions="Center">
+                <Image Source="mnshor_logo.png"
+                       Aspect="AspectFill"
+                       WidthRequest="36"
+                       HeightRequest="36" />
+            </Border>
+
+            <Label x:Name="PageTitleLabel"
+                   IsVisible="False"
+                   Style="{StaticResource M3TitleLarge}"
+                   FontSize="19"
+                   VerticalOptions="Center" />
+        </HorizontalStackLayout>
+
+        <!-- End: Shared Theme Toggle (Sun/Moon) + Language Pill on EVERY page -->
+        <HorizontalStackLayout Grid.Column="2" Spacing="8" VerticalOptions="Center">
+            <Border WidthRequest="40"
+                    HeightRequest="40"
+                    BackgroundColor="{DynamicResource M3SurfaceContainer}"
+                    Stroke="{DynamicResource M3OutlineVariant}"
+                    StrokeThickness="1"
+                    StrokeShape="RoundRectangle 20">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnToggleThemeTapped" />
+                </Border.GestureRecognizers>
+                <Path x:Name="ThemeIconPath"
+                      Data="M12,3a9,9 0 1,0 9,9c0,-0.46 -0.04,-0.92 -0.1,-1.36a5.389,5.389 0 0,1 -4.4,2.26 5.403,5.403 0 0,1 -3.14,-9.8c-0.44,-0.06 -0.9,-0.1 -1.36,-0.1z"
+                      Fill="{DynamicResource M3Primary}"
+                      WidthRequest="20"
+                      HeightRequest="20"
+                      Aspect="Uniform"
+                      HorizontalOptions="Center"
+                      VerticalOptions="Center" />
+            </Border>
+
+            <Button x:Name="LangButton"
+                    Text="EN"
+                    Style="{StaticResource M3OutlinedButton}"
+                    HeightRequest="38"
+                    CornerRadius="19"
+                    Padding="14,0"
+                    FontSize="13"
+                    VerticalOptions="Center"
+                    Clicked="OnToggleLanguageClicked" />
+        </HorizontalStackLayout>
+    </Grid>
+</ContentView>

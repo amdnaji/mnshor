@@ -13,9 +13,12 @@ builder.Services.AddSingleton(sp => new HttpClient
     BaseAddress = new Uri(builder.HostEnvironment.BaseAddress)
 });
 
-// Platform-specific WebAssembly providers (replaced by native implementations in future .NET MAUI host)
+// Platform-specific WebAssembly providers (replaced by native implementations in Mnshor.Maui host)
 builder.Services.AddSingleton<IFontAssetProvider, WebFontAssetProvider>();
 builder.Services.AddScoped<ILazyModuleLoader, WasmLazyModuleLoader>();
+builder.Services.AddScoped<IFileSaveService, WebFileSaveService>();
+builder.Services.AddSingleton<IAppPlatformInfo, DefaultAppPlatformInfo>();
+builder.Services.AddSingleton<IIncomingFileService, InMemoryIncomingFileService>();
 
 // High-Performance 100% In-Memory Document Services
 builder.Services.AddScoped<LocalizationState>();

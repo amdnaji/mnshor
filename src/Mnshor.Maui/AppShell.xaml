@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Shell xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+       xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+       xmlns:pages="clr-namespace:Mnshor.Maui.Pages"
+       xmlns:controls="clr-namespace:Mnshor.Maui.Controls"
+       x:Class="Mnshor.Maui.AppShell"
+       FlowDirection="RightToLeft"
+       BackgroundColor="{DynamicResource M3Surface}"
+       Shell.NavBarHasShadow="False"
+       Shell.BackgroundColor="{DynamicResource M3SurfaceContainerLow}"
+       Shell.ForegroundColor="{DynamicResource M3OnSurface}"
+       Shell.TitleColor="{DynamicResource M3OnSurface}"
+       Shell.TabBarBackgroundColor="{DynamicResource M3SurfaceContainer}"
+       Shell.TabBarForegroundColor="{DynamicResource M3Primary}"
+       Shell.TabBarTitleColor="{DynamicResource M3OnPrimaryContainer}"
+       Shell.TabBarUnselectedColor="{DynamicResource M3OnSurfaceVariant}">
+
+    <!-- Shared Title Bar with Theme + Language toggles across EVERY page -->
+    <Shell.TitleView>
+        <controls:AppTitleBar x:Name="SharedTitleBar" />
+    </Shell.TitleView>
+
+    <TabBar>
+        <ShellContent x:Name="HomeTab" Title="الرئيسية" Icon="ic_home.xml" Route="home" ContentTemplate="{DataTemplate pages:HomePage}" />
+        <ShellContent x:Name="ViewerTab" Title="عرض" Icon="ic_viewer.xml" Route="viewer" ContentTemplate="{DataTemplate pages:PdfViewerPage}" />
+        <ShellContent x:Name="SignTab" Title="توقيع" Icon="ic_sign.xml" Route="sign" ContentTemplate="{DataTemplate pages:SignPdfPage}" />
+        <ShellContent x:Name="SplitTab" Title="تقسيم" Icon="ic_split.xml" Route="split" ContentTemplate="{DataTemplate pages:SplitPdfPage}" />
+        <ShellContent x:Name="MergeTab" Title="دمج" Icon="ic_merge.xml" Route="merge" ContentTemplate="{DataTemplate pages:MergePdfPage}" />
+    </TabBar>
+
+</Shell>
